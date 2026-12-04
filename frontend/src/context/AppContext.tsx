@@ -7,6 +7,7 @@ import type {
   HazardResult,
   PlanResponse,
   RankedIdea,
+  RejectedIdea,
   UserProfile,
 } from '../types';
 
@@ -30,13 +31,17 @@ interface AppContextValue {
   retake: boolean;
   profile: UserProfile;
   rankedIdeas: RankedIdea[];
+  rejectedIdeas: RejectedIdea[];
+  selectedIdea: RankedIdea | null;
   selectedPlan: PlanResponse | null;
   setSelectedFile: (file: File | null) => void;
   setImagePreviewUrl: (url: string | null) => void;
   setAnalysisResult: (result: AnalyzeResponse) => void;
   clearAnalysis: () => void;
   setProfile: (profile: UserProfile) => void;
+  setIdeasResult: (ideas: RankedIdea[], rejected?: RejectedIdea[]) => void;
   setRankedIdeas: (ideas: RankedIdea[]) => void;
+  setSelectedIdea: (idea: RankedIdea | null) => void;
   setSelectedPlan: (plan: PlanResponse | null) => void;
 }
 
@@ -53,6 +58,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [retake, setRetake] = useState<boolean>(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [rankedIdeas, setRankedIdeas] = useState<RankedIdea[]>([]);
+  const [rejectedIdeas, setRejectedIdeas] = useState<RejectedIdea[]>([]);
+  const [selectedIdea, setSelectedIdea] = useState<RankedIdea | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<PlanResponse | null>(null);
 
   function setAnalysisResult(result: AnalyzeResponse) {
@@ -62,6 +69,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setHazard(result.hazard);
     setRetake(Boolean(result.retake));
     setRankedIdeas([]);
+    setRejectedIdeas([]);
+    setSelectedIdea(null);
     setSelectedPlan(null);
   }
 
@@ -71,6 +80,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setHazard(null);
     setRetake(false);
     setRankedIdeas([]);
+    setRejectedIdeas([]);
+    setSelectedIdea(null);
+    setSelectedPlan(null);
+  }
+
+  function setIdeasResult(ideas: RankedIdea[], rejected: RejectedIdea[] = []) {
+    setRankedIdeas(ideas);
+    setRejectedIdeas(rejected);
+    setSelectedIdea(null);
     setSelectedPlan(null);
   }
 
@@ -86,13 +104,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         retake,
         profile,
         rankedIdeas,
+        rejectedIdeas,
+        selectedIdea,
         selectedPlan,
         setSelectedFile,
         setImagePreviewUrl,
         setAnalysisResult,
         clearAnalysis,
         setProfile,
+        setIdeasResult,
         setRankedIdeas,
+        setSelectedIdea,
         setSelectedPlan,
       }}
     >

@@ -11,7 +11,7 @@ const NAV_ITEMS = [
 /** Top navigation bar with SecondLife AI brand and mobile-friendly route links. */
 export function Navbar() {
   return (
-    <header className="sticky top-0 z-20 border-b border-stone-200 bg-white/95 backdrop-blur">
+    <header className="no-print sticky top-0 z-20 border-b border-stone-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-4xl flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <NavLink to="/" className="flex items-center gap-2.5 self-start">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">

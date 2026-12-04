@@ -57,6 +57,8 @@ export interface Idea {
   tags: string[];
   source_card_ids: string[];
   quality: number;
+  cost_lo?: number;
+  cost_hi?: number;
 }
 
 export interface RankedIdea {
@@ -64,6 +66,16 @@ export interface RankedIdea {
   score: number;
   feature_scores: Record<string, number>;
   why: string[];
+  cost_lo?: number;
+  cost_hi?: number;
+}
+
+export interface RejectedIdea {
+  id?: string;
+  title?: string;
+  idea?: Partial<Idea>;
+  reason?: string;
+  reasons?: string[];
 }
 
 export interface PlanStep {
@@ -85,11 +97,13 @@ export interface BomLine {
 
 export interface Plan {
   idea_id: string;
+  title?: string;
   steps: PlanStep[];
   bom: BomLine[];
   cost_lo: number;
   cost_hi: number;
   co2e_saved_kg: number;
+  co2_basis?: string;
   difficulty: string;
   total_hours: number;
   safety_notes: string[];
@@ -106,6 +120,8 @@ export interface AnalyzeResponse {
 
 export interface IdeasResponse {
   ideas: RankedIdea[];
+  rejected?: RejectedIdea[];
+  rejected_ideas?: RejectedIdea[];
 }
 
 export interface PlanResponse {
@@ -120,13 +136,30 @@ export interface FeedbackResponse {
 
 export interface HistoryItem {
   id: string;
-  session_id: string;
-  image_path: string;
-  condition: ConditionReport;
-  hazard: HazardResult;
+  item_id?: string;
+  plan_id?: string;
+  idea_id?: string;
+  session_id?: string;
+  image_path?: string;
+  object?: string;
+  idea_title?: string;
+  title?: string;
+  condition?: ConditionReport;
+  hazard?: HazardResult;
+  cost_lo?: number;
+  cost_hi?: number;
+  co2e_saved_kg?: number;
   created_at: string;
+}
+
+export interface HistoryTotals {
+  plans_made?: number;
+  co2e_saved_kg?: number;
+  max_spent_inr?: number;
+  rs_max_spent?: number;
 }
 
 export interface HistoryResponse {
   items: HistoryItem[];
+  totals?: HistoryTotals;
 }

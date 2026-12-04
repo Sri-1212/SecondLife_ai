@@ -38,7 +38,7 @@ const PREFERENCE_TAGS = [
 /** User constraints form: budget, tools, skill, time available, and style preferences. */
 export function Profile() {
   const navigate = useNavigate();
-  const { itemId, condition, hazard, profile, setProfile, setRankedIdeas } = useAppState();
+  const { itemId, condition, hazard, profile, setProfile, setIdeasResult } = useAppState();
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +95,7 @@ export function Profile() {
     setIsLoading(true);
     try {
       const response = await getIdeas(itemId, profile);
-      setRankedIdeas(response.ideas || []);
+      setIdeasResult(response.ideas || [], response.rejected || response.rejected_ideas || []);
       navigate('/results');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch ideas.';

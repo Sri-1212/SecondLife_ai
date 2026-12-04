@@ -172,6 +172,7 @@ export async function sendFeedback(
   ideaId: string,
   rating: number,
   comment = '',
+  built = false,
 ): Promise<FeedbackResponse> {
   return requestJson<FeedbackResponse>('/api/feedback', {
     method: 'POST',
@@ -181,6 +182,7 @@ export async function sendFeedback(
       idea_id: ideaId,
       rating,
       comment,
+      built,
     }),
   });
 }
