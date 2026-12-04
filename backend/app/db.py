@@ -1,5 +1,6 @@
 """SQLite database connection and schema helpers."""
 
+import json
 from pathlib import Path
 import sqlite3
 
@@ -114,3 +115,122 @@ def save_ideas(item_id: str, ideas: list, scores: list[float] | None = None) -> 
                 """,
                 (row_id, item_id, idea.model_dump_json(), float(score)),
             )
+
+
+def get_ideas(item_id: str) -> list[dict]:
+    """Fetch stored candidate idea rows for an item."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM ideas WHERE item_id = ? ORDER BY score DESC, rowid ASC",
+            (item_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_plan(plan_id: str, item_id: str, idea_id: str, plan) -> None:
+    """Persist a generated Plan and mark its idea as selected in the ideas table."""
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO plans (id, item_id, idea_id, plan_json, cost_lo, cost_hi, co2e_saved_kg)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                plan_id,
+                item_id,
+                idea_id,
+                plan.model_dump_json(),
+                float(plan.cost_lo),
+                float(plan.cost_hi),
+                float(plan.co2e_saved_kg),
+            ),
+        )
+        conn.execute("UPDATE ideas SET selected = 0 WHERE item_id = ?", (item_id,))
+        conn.execute(
+            "UPDATE ideas SET selected = 1 WHERE id = ? AND item_id = ?",
+            (f"{item_id}__{idea_id}", item_id),
+        )
+
+
+def get_history(session_id: str | None = None, limit: int = 50) -> dict:
+    """Return session items (id, object, date, chosen idea title) and plan impact totals."""
+    with get_connection() as conn:
+        if session_id and session_id.strip():
+            sid = session_id.strip()
+            item_rows = conn.execute(
+                """
+                SELECT id, condition_json, created_at
+                FROM items
+                WHERE session_id = ?
+                ORDER BY created_at DESC, rowid DESC
+                LIMIT ?
+                """,
+                (sid, limit),
+            ).fetchall()
+            totals_row = conn.execute(
+                """
+                SELECT
+                    COUNT(p.id) AS plans_count,
+                    COALESCE(SUM(p.co2e_saved_kg), 0.0) AS total_co2e,
+                    COALESCE(SUM(p.cost_hi), 0.0) AS total_cost_hi
+                FROM plans p
+                INNER JOIN items i ON p.item_id = i.id
+                WHERE i.session_id = ?
+                """,
+                (sid,),
+            ).fetchone()
+        else:
+            item_rows = conn.execute(
+                """
+                SELECT id, condition_json, created_at
+                FROM items
+                ORDER BY created_at DESC, rowid DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            totals_row = conn.execute(
+                """
+                SELECT
+                    COUNT(id) AS plans_count,
+                    COALESCE(SUM(co2e_saved_kg), 0.0) AS total_co2e,
+                    COALESCE(SUM(cost_hi), 0.0) AS total_cost_hi
+                FROM plans
+                """
+            ).fetchone()
+
+        items_out: list[dict] = []
+        for row in item_rows:
+            cond = json.loads(row["condition_json"])
+            chosen_row = conn.execute(
+                """
+                SELECT idea_json
+                FROM ideas
+                WHERE item_id = ? AND selected = 1
+                ORDER BY rowid DESC
+                LIMIT 1
+                """,
+                (row["id"],),
+            ).fetchone()
+            chosen_title = None
+            if chosen_row is not None:
+                chosen_title = json.loads(chosen_row["idea_json"]).get("title")
+
+            items_out.append(
+                {
+                    "id": row["id"],
+                    "object": cond.get("object", ""),
+                    "date": row["created_at"],
+                    "chosen_idea_title": chosen_title,
+                }
+            )
+
+    return {
+        "session_id": session_id,
+        "items": items_out,
+        "totals": {
+            "plans": int(totals_row["plans_count"]) if totals_row else 0,
+            "co2e_saved_kg": round(float(totals_row["total_co2e"]), 2) if totals_row else 0.0,
+            "cost_hi": round(float(totals_row["total_cost_hi"]), 2) if totals_row else 0.0,
+        },
+    }

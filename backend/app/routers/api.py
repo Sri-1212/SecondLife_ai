@@ -11,10 +11,11 @@ from pydantic import BaseModel
 from app import pipeline
 from app.agents.hazard import check_condition
 from app.agents.perception import analyze_image
+from app.agents.planner import make_plan
 from app.config import settings
-from app.db import insert_item
+from app.db import get_history, get_ideas, get_item, insert_item, save_plan
 from app.llm import generate_text
-from app.schemas import UserProfile
+from app.schemas import ConditionReport, Idea, Plan, UserProfile
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -138,3 +139,55 @@ def generate_ideas(req: IdeasRequest) -> dict:
         ) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Ideation failed: {exc}") from exc
+
+
+class PlanRequest(BaseModel):
+    """Request body for POST /api/plan."""
+
+    item_id: str
+    idea_id: str
+    profile: UserProfile
+    language: str = "en"
+
+
+@router.post("/plan", response_model=Plan)
+def create_plan(req: PlanRequest) -> Plan:
+    """Load item and chosen idea from SQLite, build grounded Plan, save, and return it."""
+    item_row = get_item(req.item_id)
+    if item_row is None:
+        raise HTTPException(status_code=404, detail=f"Item '{req.item_id}' not found.")
+
+    idea_rows = get_ideas(req.item_id)
+    chosen_idea: Idea | None = None
+    for row in idea_rows:
+        candidate = Idea.model_validate_json(row["idea_json"])
+        if candidate.id == req.idea_id:
+            chosen_idea = candidate
+            break
+
+    if chosen_idea is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Idea '{req.idea_id}' not found for item '{req.item_id}'.",
+        )
+
+    report = ConditionReport.model_validate_json(item_row["condition_json"])
+    try:
+        plan = make_plan(report, chosen_idea, req.profile, language=req.language)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Model returned invalid structured JSON: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Planning failed: {exc}") from exc
+
+    plan_id = str(uuid.uuid4())
+    save_plan(plan_id, req.item_id, req.idea_id, plan)
+    return plan
+
+
+@router.get("/history")
+def read_history(session_id: str | None = None, limit: int = 50) -> dict:
+    """Return analyzed items and cumulative plan impact totals for a session."""
+    return get_history(session_id=session_id, limit=limit)

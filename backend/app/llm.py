@@ -179,6 +179,44 @@ def _mock_wooden_crate(schema: type[T]) -> T:
             why=["Fits under budget", "Uses hammer and sandpaper you own"],
         )  # type: ignore[return-value]
 
+    if schema.__name__ == "RawPlanDraft":
+        return schema.model_validate(
+            {
+                "steps": [
+                    {
+                        "n": 1,
+                        "text": "Put on a dust mask and check the crate for loose or protruding nails.",
+                        "tools": ["hammer"],
+                        "minutes": 10,
+                        "safety": "Keep fingers clear of nail tips while tapping.",
+                    },
+                    {
+                        "n": 2,
+                        "text": "Apply wood glue to the loose corner joint and tap nails flush.",
+                        "tools": ["hammer"],
+                        "minutes": 20,
+                        "safety": "Wipe excess glue with a damp cloth.",
+                    },
+                    {
+                        "n": 3,
+                        "text": "Sand rough edges and splinters along the wood grain until smooth.",
+                        "tools": ["sandpaper"],
+                        "minutes": 30,
+                        "safety": "Wear a dust mask and work in a ventilated area.",
+                    },
+                ],
+                "bom": [
+                    {"material_id": "wood_glue_small", "qty": 1},
+                    {"material_id": "sandpaper_sheet", "qty": 2},
+                ],
+                "safety_notes": [
+                    "Wear a dust mask and safety glasses while sanding wood.",
+                    "Work in a well-ventilated spot and keep tools away from young children.",
+                ],
+                "difficulty": "beginner",
+            }
+        )
+
     if schema.__name__ == "IdeaList":
         mock_ideas = [
             Idea(
