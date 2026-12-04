@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.db import init_db
 from app.routers.api import router as api_router
 
 logging.basicConfig(level=logging.INFO)
@@ -15,7 +16,8 @@ logger = logging.getLogger("secondlife.startup")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Log startup configuration status without exposing secrets."""
+    """Initialize SQLite tables and log startup configuration safely."""
+    init_db()
     key = settings.GEMINI_API_KEY.strip()
     key_set = bool(key and key != "paste_your_key_here")
     logger.info("GEMINI_API_KEY set: %s", key_set)
