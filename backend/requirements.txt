@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic>=2
+pydantic-settings
+google-genai
+python-dotenv
+rank-bm25
+numpy
+pillow
+pytest
+httpx

@@ -1,0 +1,13 @@
+# Python / Backend
+backend/.venv
+backend/.env
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/secondlife.db
+__pycache__
+*.pyc
+
+# Environment & Build
+.env
+node_modules
+dist
