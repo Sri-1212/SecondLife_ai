@@ -125,7 +125,7 @@ class IdeasRequest(BaseModel):
 
 @router.post("/ideas")
 def generate_ideas(req: IdeasRequest) -> dict:
-    """Run hazard check, hybrid retrieval, and ideation for an analyzed item."""
+    """Run hazard check, hybrid retrieval, ideation, and PFAR ranking for an analyzed item."""
     try:
         return pipeline.run_ideas(req.item_id, req.profile)
     except KeyError as exc:

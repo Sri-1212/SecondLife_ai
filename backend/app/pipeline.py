@@ -1,12 +1,12 @@
 """End-to-end orchestration pipeline for SecondLife AI agents and tools."""
 
-from app import db
+from app import db, pfar
 from app.agents import hazard, ideation, retrieval
-from app.schemas import ConditionReport, RankedIdea, UserProfile
+from app.schemas import ConditionReport, UserProfile
 
 
 def run_ideas(item_id: str, profile: UserProfile) -> dict:
-    """Load item, run hazard gate, retrieve KB cards, generate ideas, and store pool."""
+    """Load item, run hazard gate, retrieve KB cards, generate ideas, and rank via PFAR."""
     row = db.get_item(item_id)
     if row is None:
         raise KeyError(f"Item '{item_id}' not found.")
@@ -20,21 +20,22 @@ def run_ideas(item_id: str, profile: UserProfile) -> dict:
             "guidance": hazard_result.guidance,
             "messages": hazard_result.messages,
             "ranked": [],
+            "rejected": [],
             "pool_size": 0,
+            "message": None,
         }
 
     cards = retrieval.search(report, profile, k=8)
     pool = ideation.generate_candidates(report, cards, profile)
-    db.save_ideas(item_id, pool)
+    pfar_out = pfar.rank(pool, profile, report, k=3)
+    scores = [pfar_out["scores_by_id"].get(idea.id, 0.0) for idea in pool]
+    db.save_ideas(item_id, pool, scores=scores)
 
-    # Ranking (PFAR) will be added in the next prompt; return the first 3 with score 0.
-    ranked = [
-        RankedIdea(idea=idea, score=0.0, feature_scores={}, why=[])
-        for idea in pool[:3]
-    ]
     return {
         "safe_mode": False,
         "guidance": hazard_result.guidance if hazard_result.level == "warn" else [],
-        "ranked": ranked,
+        "ranked": pfar_out["ranked"],
+        "rejected": pfar_out["rejected"],
         "pool_size": len(pool),
+        "message": pfar_out["message"],
     }

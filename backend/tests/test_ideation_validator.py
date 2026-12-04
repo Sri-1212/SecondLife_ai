@@ -152,7 +152,9 @@ def test_ideas_endpoint_happy_path_and_502_on_invalid_json(tmp_path, monkeypatch
     res = api.generate_ideas(req)
     assert res["safe_mode"] is False
     assert len(res["ranked"]) == 3
-    assert all(r.score == 0.0 for r in res["ranked"])
+    assert all(0.0 < r.score <= 1.0 for r in res["ranked"])
+    assert all(len(r.why) == 3 for r in res["ranked"])
+    assert "rejected" in res
     assert res["pool_size"] >= 4
 
     with sqlite3.connect(tmp_path / "test.db") as conn:
