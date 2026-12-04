@@ -1,1 +1,359 @@
 """Gemini API client wrapper using google-genai."""
+
+import hashlib
+import logging
+import math
+import time
+from typing import Any, Literal, TypeVar, get_args, get_origin
+
+from google import genai
+from google.genai import errors, types
+from pydantic import BaseModel, ValidationError
+
+from app.config import settings
+from app.schemas import (
+    BomLine,
+    ConditionReport,
+    Defect,
+    Idea,
+    MaterialQty,
+    Plan,
+    PlanStep,
+    RankedIdea,
+)
+
+logger = logging.getLogger("secondlife.llm")
+T = TypeVar("T", bound=BaseModel)
+
+# Retry delays (seconds) for transient 429 rate-limit / 503 overload errors.
+_RETRY_WAITS = (1.0, 2.0, 4.0)
+
+
+def _get_client() -> genai.Client:
+    """Create a Gemini client using the API key from backend/.env."""
+    api_key = settings.GEMINI_API_KEY.strip()
+    if not api_key or api_key == "paste_your_key_here":
+        raise RuntimeError(
+            "GEMINI_API_KEY is not configured. Set it in backend/.env or set MOCK_LLM=true."
+        )
+    return genai.Client(api_key=api_key)
+
+
+def _is_retryable_api_error(exc: Exception) -> bool:
+    """Return True when Gemini returns HTTP 429 or 503."""
+    if isinstance(exc, errors.APIError):
+        return exc.code in (429, 503)
+    msg = str(exc)
+    return "429" in msg or "503" in msg
+
+
+def _call_with_retry(fn: Any, *, agent: str, model: str) -> Any:
+    """Run a Gemini SDK call with up to 3 retries on 429/503 and log latency."""
+    start = time.perf_counter()
+    last_exc: Exception | None = None
+
+    for attempt in range(len(_RETRY_WAITS) + 1):
+        try:
+            result = fn()
+            latency_ms = (time.perf_counter() - start) * 1000.0
+            logger.info(
+                "llm_call agent=%s model=%s latency_ms=%.1f status=ok",
+                agent or "unknown",
+                model,
+                latency_ms,
+            )
+            return result
+        except Exception as exc:
+            last_exc = exc
+            if _is_retryable_api_error(exc) and attempt < len(_RETRY_WAITS):
+                wait_s = _RETRY_WAITS[attempt]
+                logger.warning(
+                    "llm_retry agent=%s model=%s attempt=%d wait_s=%.1f error=%s",
+                    agent or "unknown",
+                    model,
+                    attempt + 1,
+                    wait_s,
+                    exc,
+                )
+                time.sleep(wait_s)
+                continue
+            latency_ms = (time.perf_counter() - start) * 1000.0
+            logger.error(
+                "llm_call agent=%s model=%s latency_ms=%.1f status=fail error=%s",
+                agent or "unknown",
+                model,
+                latency_ms,
+                exc,
+            )
+            raise
+
+    raise RuntimeError(f"Gemini call failed after retries: {last_exc}")
+
+
+def _mock_wooden_crate(schema: type[T]) -> T:
+    """Return deterministic mock data for a wooden crate matching the given schema."""
+    if schema is ConditionReport:
+        return ConditionReport(
+            object="wooden crate",
+            category="storage",
+            materials=["pine wood", "steel nails"],
+            defects=[
+                Defect(type="loose_joint", severity=0.6, location="left corner"),
+                Defect(type="scratch", severity=0.4, location="top panel"),
+            ],
+            damage_score=0.648,
+            confidence=0.92,
+            image_quality="good",
+            hazard_hints=[],
+        )  # type: ignore[return-value]
+
+    if schema is Idea:
+        return Idea(
+            id="mock-wooden-crate-organizer",
+            title="Sanded Wooden Desk Organizer",
+            summary="Tighten loose nails, sand rough splinters, and turn the crate into a desk organizer.",
+            ladder_level="repurpose",
+            tools_needed=["hammer", "sandpaper"],
+            skill_level=0,
+            materials=[
+                MaterialQty(material_id="wood_glue", qty=1),
+                MaterialQty(material_id="sandpaper_sheet", qty=2),
+            ],
+            est_hours=1.5,
+            tags=["wooden crate", "desk organizer", "beginner"],
+            source_card_ids=["card-crate-desk-01"],
+            quality=0.88,
+        )  # type: ignore[return-value]
+
+    if schema is Plan:
+        return Plan(
+            idea_id="mock-wooden-crate-organizer",
+            steps=[
+                PlanStep(
+                    n=1,
+                    text="Re-nail the loose left corner joint and reinforce with wood glue.",
+                    tools=["hammer"],
+                    minutes=20,
+                    safety="Check for protruding nail tips before pressing.",
+                ),
+                PlanStep(
+                    n=2,
+                    text="Sand rough surfaces and scratched edges until smooth.",
+                    tools=["sandpaper"],
+                    minutes=35,
+                    safety="Wear a dust mask while sanding wood.",
+                ),
+            ],
+            bom=[
+                BomLine(
+                    material_id="wood_glue",
+                    name="PVA Wood Glue (100ml)",
+                    qty=1,
+                    unit_cost_lo=60,
+                    unit_cost_hi=90,
+                    owned=False,
+                ),
+                BomLine(
+                    material_id="sandpaper_sheet",
+                    name="Medium Grit Sandpaper",
+                    qty=2,
+                    unit_cost_lo=20,
+                    unit_cost_hi=30,
+                    owned=True,
+                ),
+            ],
+            cost_lo=60.0,
+            cost_hi=90.0,
+            co2e_saved_kg=2.4,
+            difficulty="beginner",
+            total_hours=1.0,
+            safety_notes=["Wear a dust mask and eye protection when sanding."],
+        )  # type: ignore[return-value]
+
+    if schema is RankedIdea:
+        mock_idea = _mock_wooden_crate(Idea)
+        return RankedIdea(
+            idea=mock_idea,
+            score=0.85,
+            feature_scores={"f_b": 1.0, "f_t": 1.0, "f_s": 1.0, "f_p": 0.8},
+            why=["Fits under budget", "Uses hammer and sandpaper you own"],
+        )  # type: ignore[return-value]
+
+    # Generic fallback for wrapper or custom schemas in mock mode.
+    data: dict[str, Any] = {}
+    for name, field_info in schema.model_fields.items():
+        data[name] = _mock_value(field_info.annotation, name)
+    return schema.model_validate(data)
+
+
+def _mock_value(annotation: Any, field_name: str) -> Any:
+    """Build a plausible wooden-crate value for an arbitrary Pydantic field."""
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+
+    if origin is Literal and args:
+        return args[0]
+    if origin is list and args:
+        return [_mock_value(args[0], field_name)]
+    if origin is dict:
+        return {}
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return _mock_wooden_crate(annotation).model_dump()
+    if annotation is str:
+        return f"wooden crate {field_name}"
+    if annotation is int:
+        return 1
+    if annotation is float:
+        return 0.5
+    if annotation is bool:
+        return True
+    if args:
+        # Handles Optional / Union types by picking the first non-None option.
+        non_none = [a for a in args if a is not type(None)]
+        if non_none:
+            return _mock_value(non_none[0], field_name)
+    return None
+
+
+def _mock_embed_one(text: str, dim: int = 64) -> list[float]:
+    """Create a deterministic 64-dim pseudo-embedding from text hashes."""
+    raw: list[float] = []
+    counter = 0
+    while len(raw) < dim:
+        digest = hashlib.sha256(f"{counter}:{text}".encode("utf-8")).digest()
+        for byte in digest:
+            if len(raw) >= dim:
+                break
+            raw.append((byte / 127.5) - 1.0)
+        counter += 1
+
+    norm = math.sqrt(sum(v * v for v in raw)) or 1.0
+    return [round(v / norm, 6) for v in raw]
+
+
+def generate_json(
+    prompt: str,
+    schema: type[T],
+    image_bytes: bytes | None = None,
+    mime: str = "image/jpeg",
+    agent: str = "",
+) -> T:
+    """Call Gemini with a JSON schema and validate the output into a Pydantic model."""
+    start = time.perf_counter()
+    if settings.MOCK_LLM:
+        result = _mock_wooden_crate(schema)
+        latency_ms = (time.perf_counter() - start) * 1000.0
+        logger.info(
+            "llm_call agent=%s model=mock latency_ms=%.1f status=ok",
+            agent or "unknown",
+            latency_ms,
+        )
+        return result
+
+    client = _get_client()
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=schema,
+    )
+    contents: Any = (
+        [prompt, types.Part.from_bytes(data=image_bytes, mime_type=mime)]
+        if image_bytes is not None
+        else prompt
+    )
+
+    response = _call_with_retry(
+        lambda: client.models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=contents,
+            config=config,
+        ),
+        agent=agent,
+        model=settings.GEMINI_MODEL,
+    )
+    raw_text = (response.text or "").strip()
+
+    try:
+        return schema.model_validate_json(raw_text)
+    except (ValidationError, ValueError) as first_err:
+        # Retry once by sending the validation error back so the model can fix the JSON.
+        repair_prompt = (
+            f"{prompt}\n\n"
+            f"Your previous JSON output failed schema validation:\n{first_err}\n\n"
+            f"Previous output:\n{raw_text}\n\n"
+            "Return valid JSON matching the required schema."
+        )
+        repair_contents: Any = (
+            [repair_prompt, types.Part.from_bytes(data=image_bytes, mime_type=mime)]
+            if image_bytes is not None
+            else repair_prompt
+        )
+        retry_resp = _call_with_retry(
+            lambda: client.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=repair_contents,
+                config=config,
+            ),
+            agent=f"{agent}_repair" if agent else "json_repair",
+            model=settings.GEMINI_MODEL,
+        )
+        retry_text = (retry_resp.text or "").strip()
+        try:
+            return schema.model_validate_json(retry_text)
+        except (ValidationError, ValueError) as second_err:
+            raise ValueError(
+                f"Gemini JSON output failed validation for {schema.__name__} after retry: {second_err}"
+            ) from second_err
+
+
+def generate_text(prompt: str, agent: str = "") -> str:
+    """Call Gemini to generate a plain text response."""
+    start = time.perf_counter()
+    if settings.MOCK_LLM:
+        latency_ms = (time.perf_counter() - start) * 1000.0
+        logger.info(
+            "llm_call agent=%s model=mock latency_ms=%.1f status=ok",
+            agent or "unknown",
+            latency_ms,
+        )
+        return "Hello from SecondLife AI mock mode! Ready to upcycle your wooden crate."
+
+    client = _get_client()
+    response = _call_with_retry(
+        lambda: client.models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=prompt,
+        ),
+        agent=agent,
+        model=settings.GEMINI_MODEL,
+    )
+    return (response.text or "").strip()
+
+
+def embed(texts: list[str], agent: str = "embed") -> list[list[float]]:
+    """Return embedding vectors for a list of strings using EMBED_MODEL."""
+    if not texts:
+        return []
+
+    start = time.perf_counter()
+    if settings.MOCK_LLM:
+        vectors = [_mock_embed_one(text) for text in texts]
+        latency_ms = (time.perf_counter() - start) * 1000.0
+        logger.info(
+            "llm_call agent=%s model=mock latency_ms=%.1f status=ok",
+            agent,
+            latency_ms,
+        )
+        return vectors
+
+    client = _get_client()
+    response = _call_with_retry(
+        lambda: client.models.embed_content(
+            model=settings.EMBED_MODEL,
+            contents=texts,
+        ),
+        agent=agent,
+        model=settings.EMBED_MODEL,
+    )
+    if not response.embeddings:
+        return []
+    return [list(item.values or []) for item in response.embeddings]
