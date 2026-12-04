@@ -1,0 +1,11 @@
+material,kg_co2e_per_kg
+wood,0.45
+glass,0.85
+plastic_pet,2.70
+plastic_hdpe,1.90
+steel,2.10
+aluminium,8.20
+cotton_textile,5.50
+paper_cardboard,1.10
+ceramic,1.30
+rubber,2.80
