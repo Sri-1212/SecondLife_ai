@@ -1,15 +1,28 @@
 """FastAPI entrypoint for the SecondLife AI backend."""
 
+from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.config import settings
 from app.routers.api import router as api_router
 
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("secondlife.startup")
 
-app = FastAPI(title="SecondLife AI")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Log startup configuration status without exposing secrets."""
+    key = settings.GEMINI_API_KEY.strip()
+    key_set = bool(key and key != "paste_your_key_here")
+    logger.info("GEMINI_API_KEY set: %s", key_set)
+    yield
+
+
+app = FastAPI(title="SecondLife AI", lifespan=lifespan)
 
 # Allow the Vite React frontend to call this API during local development.
 app.add_middleware(
