@@ -25,6 +25,15 @@ class ConditionReport(BaseModel):
     hazard_hints: list[str] = Field(default_factory=list)
 
 
+class HazardResult(BaseModel):
+    """Rule-based safety gate result for an inspected object."""
+
+    level: Literal["none", "warn", "block"] = "none"
+    matches: list[str] = Field(default_factory=list)
+    messages: list[str] = Field(default_factory=list)
+    guidance: list[str] = Field(default_factory=list)
+
+
 class UserProfile(BaseModel):
     """User constraints and preferences used by PFAR and the planner."""
 

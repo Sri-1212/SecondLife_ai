@@ -1,0 +1,209 @@
+[
+  {
+    "id": "lithium_swollen_battery",
+    "keywords": [
+      "battery",
+      "batteries",
+      "lithium battery",
+      "lithium-ion",
+      "li-ion",
+      "swollen battery",
+      "puffed battery",
+      "cell phone battery",
+      "laptop battery",
+      "rechargeable cell"
+    ],
+    "hazard_class": "fire_and_toxic_leak",
+    "severity": "block",
+    "message": "Lithium or swollen batteries can catch fire, vent toxic fumes, or rupture if punctured or heated.",
+    "guidance": "Do not open, crush, or DIY-modify batteries. Tape terminals and drop them off at an authorised e-waste collection centre or municipal hazardous waste point."
+  },
+  {
+    "id": "power_bank",
+    "keywords": [
+      "power bank",
+      "powerbank",
+      "portable charger",
+      "battery pack"
+    ],
+    "hazard_class": "lithium_fire_risk",
+    "severity": "block",
+    "message": "Power banks contain high-capacity lithium cells that pose severe fire and short-circuit risks.",
+    "guidance": "Do not disassemble or repurpose a damaged power bank. Hand it over to an authorised e-waste recycler or electronics take-back counter."
+  },
+  {
+    "id": "mains_electronics",
+    "keywords": [
+      "mains wiring",
+      "mains",
+      "power cord",
+      "live wire",
+      "exposed wire",
+      "230v",
+      "240v",
+      "110v",
+      "ac adapter",
+      "microwave",
+      "toaster",
+      "electric kettle",
+      "iron box",
+      "washing machine",
+      "refrigerator",
+      "circuit board",
+      "transformer",
+      "capacitor"
+    ],
+    "hazard_class": "electrocution_risk",
+    "severity": "block",
+    "message": "Mains-powered appliances and exposed wiring carry fatal electric shock and fire hazards.",
+    "guidance": "Do not attempt DIY electrical rewiring on damaged mains appliances. Unplug safely and dispose through an authorised e-waste collection point."
+  },
+  {
+    "id": "crt_old_tv",
+    "keywords": [
+      "crt",
+      "cathode ray",
+      "old tv",
+      "crt monitor",
+      "crt television",
+      "picture tube"
+    ],
+    "hazard_class": "implosion_and_heavy_metals",
+    "severity": "block",
+    "message": "CRT TVs and monitors hold dangerous residual high voltage and contain lead and phosphor dust under vacuum.",
+    "guidance": "Never break or open a CRT tube. Schedule pickup or drop-off at an authorised e-waste recycling facility."
+  },
+  {
+    "id": "fluorescent_cfl",
+    "keywords": [
+      "fluorescent tube",
+      "tubelight",
+      "tube light",
+      "cfl",
+      "mercury lamp",
+      "mercury bulb",
+      "compact fluorescent"
+    ],
+    "hazard_class": "mercury_toxicity",
+    "severity": "block",
+    "message": "Fluorescent tubes and CFL bulbs contain toxic mercury vapour and fragile glass.",
+    "guidance": "Do not break or throw in household bins. Wrap intact bulbs carefully and hand them to a municipal hazardous waste or e-waste collection point."
+  },
+  {
+    "id": "chemical_containers",
+    "keywords": [
+      "paint thinner",
+      "thinner",
+      "pesticide",
+      "insecticide",
+      "herbicide",
+      "acid",
+      "bleach",
+      "solvent",
+      "turpentine",
+      "chemical container",
+      "drain cleaner",
+      "ammonia"
+    ],
+    "hazard_class": "chemical_toxicity",
+    "severity": "block",
+    "message": "Containers that held solvents, pesticides, acids, or bleach retain toxic residues unsuitable for household reuse.",
+    "guidance": "Do not rinse for food/craft reuse or burn. Seal tightly and dispose via municipal hazardous waste collection."
+  },
+  {
+    "id": "medicine_syringe",
+    "keywords": [
+      "medicine",
+      "medicines",
+      "expired medicine",
+      "pill bottle",
+      "syringe",
+      "needle",
+      "sharps",
+      "medical waste",
+      "vial"
+    ],
+    "hazard_class": "biohazard_and_poisoning",
+    "severity": "block",
+    "message": "Syringes, needles, and medicine containers carry infection, puncture, and accidental poisoning hazards.",
+    "guidance": "Never reuse syringes or medicine containers for crafts. Place sharps in a puncture-proof container and return via authorised biomedical or pharmacy take-back."
+  },
+  {
+    "id": "aerosol_pressure_can",
+    "keywords": [
+      "aerosol",
+      "aerosol can",
+      "spray can",
+      "spray paint can",
+      "deodorant can",
+      "pressure can",
+      "pressurized can",
+      "pressurised can"
+    ],
+    "hazard_class": "explosion_risk",
+    "severity": "block",
+    "message": "Pressurized aerosol cans can explode if punctured, cut, or exposed to heat.",
+    "guidance": "Never cut, crush, or heat an aerosol can. Hand empty cans to a municipal scrap or hazardous waste collector."
+  },
+  {
+    "id": "asbestos_sheet",
+    "keywords": [
+      "asbestos",
+      "asbestos sheet",
+      "asbestos cement",
+      "corrugated asbestos"
+    ],
+    "hazard_class": "carcinogenic_fibres",
+    "severity": "block",
+    "message": "Cutting, drilling, or sanding asbestos releases hazardous airborne fibres that cause severe lung disease.",
+    "guidance": "Do not disturb, break, or sand asbestos materials. Keep damp and arrange removal through an authorised hazardous waste contractor."
+  },
+  {
+    "id": "gas_cylinder",
+    "keywords": [
+      "gas cylinder",
+      "lpg cylinder",
+      "propane tank",
+      "butane canister",
+      "oxygen cylinder",
+      "compressed gas"
+    ],
+    "hazard_class": "explosion_and_leak",
+    "severity": "block",
+    "message": "Gas cylinders remain under high pressure and may contain flammable residual gas even when seemingly empty.",
+    "guidance": "Never cut, weld, or drill a gas cylinder. Return it to an authorised gas distributor or scrap safety agency."
+  },
+  {
+    "id": "broken_chipped_glass",
+    "keywords": [
+      "broken glass",
+      "chipped glass",
+      "glass edge",
+      "sharp glass",
+      "glass shard",
+      "shattered glass",
+      "cracked glass"
+    ],
+    "hazard_class": "cut_injury",
+    "severity": "warn",
+    "message": "Chipped or cracked glass has sharp edges that can cause deep cuts.",
+    "guidance": "Wear thick cut-resistant gloves, sand or tape exposed edges safely, and discard unusable shards wrapped in thick newspaper."
+  },
+  {
+    "id": "sharp_rusty_metal",
+    "keywords": [
+      "rust",
+      "rusty metal",
+      "rusty edge",
+      "sharp metal",
+      "jagged metal",
+      "tetanus",
+      "sheet metal",
+      "rusted tin"
+    ],
+    "hazard_class": "cut_and_tetanus_risk",
+    "severity": "warn",
+    "message": "Rusty or sharp metal edges pose cut and tetanus risks during handling.",
+    "guidance": "Wear heavy-duty work gloves, file down or fold sharp burrs carefully, and keep tetanus vaccination up to date."
+  }
+]

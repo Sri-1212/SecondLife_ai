@@ -7,6 +7,7 @@ import uuid
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from app.agents.hazard import check_condition
 from app.agents.perception import analyze_image
 from app.config import settings
 from app.db import insert_item
@@ -91,17 +92,21 @@ def analyze_upload(
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Image analysis failed: {exc}") from exc
 
+    hazard = check_condition(condition)
+
     insert_item(
         item_id=item_id,
         session_id=resolved_session_id,
         image_path=f"uploads/{file_name}",
         condition_json=condition.model_dump_json(),
+        hazard_json=hazard.model_dump_json(),
     )
 
     response: dict = {
         "item_id": item_id,
         "session_id": resolved_session_id,
         "condition": condition,
+        "hazard": hazard,
     }
     if condition.image_quality in ("blurry", "dark", "no_object") or condition.category == "not_an_object":
         response["retake"] = True
