@@ -91,3 +91,10 @@ def insert_item(
             """,
             (item_id, session_id, image_path, condition_json, hazard_json),
         )
+
+
+def get_item(item_id: str) -> dict | None:
+    """Fetch an item row by ID from SQLite, or return None if missing."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+    return dict(row) if row is not None else None

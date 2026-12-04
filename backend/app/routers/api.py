@@ -6,12 +6,15 @@ import uuid
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
+from pydantic import BaseModel
 
 from app.agents.hazard import check_condition
 from app.agents.perception import analyze_image
+from app.agents.retrieval import search
 from app.config import settings
-from app.db import insert_item
+from app.db import get_item, insert_item
 from app.llm import generate_text
+from app.schemas import ConditionReport, UserProfile
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -111,3 +114,35 @@ def analyze_upload(
     if condition.image_quality in ("blurry", "dark", "no_object") or condition.category == "not_an_object":
         response["retake"] = True
     return response
+
+
+class DebugRetrieveRequest(BaseModel):
+    """Request body for temporary /api/debug/retrieve endpoint."""
+
+    item_id: str
+    k: int = 8
+    profile: UserProfile | None = None
+
+
+@router.post("/debug/retrieve")
+def debug_retrieve(req: DebugRetrieveRequest) -> dict:
+    """Temporary debug endpoint returning retrieved card titles and RRF scores."""
+    row = get_item(req.item_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Item '{req.item_id}' not found.")
+
+    condition = ConditionReport.model_validate_json(row["condition_json"])
+    cards = search(condition, req.profile, k=req.k)
+    return {
+        "item_id": req.item_id,
+        "object": condition.object,
+        "results": [
+            {
+                "id": c["id"],
+                "title": c["title"],
+                "source_object": c["source_object"],
+                "rrf_score": c["rrf_score"],
+            }
+            for c in cards
+        ],
+    }
