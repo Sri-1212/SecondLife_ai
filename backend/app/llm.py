@@ -116,12 +116,12 @@ def _mock_wooden_crate(schema: type[T]) -> T:
             tools_needed=["hammer", "sandpaper"],
             skill_level=0,
             materials=[
-                MaterialQty(material_id="wood_glue", qty=1),
+                MaterialQty(material_id="wood_glue_small", qty=1),
                 MaterialQty(material_id="sandpaper_sheet", qty=2),
             ],
             est_hours=1.5,
             tags=["wooden crate", "desk organizer", "beginner"],
-            source_card_ids=["card-crate-desk-01"],
+            source_card_ids=["kb002"],
             quality=0.88,
         )  # type: ignore[return-value]
 
@@ -178,6 +178,115 @@ def _mock_wooden_crate(schema: type[T]) -> T:
             feature_scores={"f_b": 1.0, "f_t": 1.0, "f_s": 1.0, "f_p": 0.8},
             why=["Fits under budget", "Uses hammer and sandpaper you own"],
         )  # type: ignore[return-value]
+
+    if schema.__name__ == "IdeaList":
+        mock_ideas = [
+            Idea(
+                id="idea_1",
+                title="Reinforced Wooden Crate Storage Bin",
+                summary="Re-nail the loose corner joint, glue seams, and sand rough splinters for book storage.",
+                ladder_level="repair",
+                tools_needed=["hammer", "sandpaper"],
+                skill_level=0,
+                materials=[MaterialQty(material_id="wood_glue_small", qty=1), MaterialQty(material_id="nails_pack", qty=1)],
+                est_hours=1.0,
+                tags=["storage", "repair"],
+                source_card_ids=["kb001"],
+                quality=0.9,
+            ),
+            Idea(
+                id="idea_2",
+                title="Divided Wooden Crate Desk Organizer",
+                summary="Sand the crate smooth and glue cardboard dividers inside for pens and notebooks.",
+                ladder_level="repurpose",
+                tools_needed=["sandpaper", "scissors"],
+                skill_level=0,
+                materials=[MaterialQty(material_id="sandpaper_sheet", qty=2), MaterialQty(material_id="cardboard_sheet", qty=1)],
+                est_hours=1.5,
+                tags=["desk", "organizer"],
+                source_card_ids=["kb002"],
+                quality=0.88,
+            ),
+            Idea(
+                id="idea_3",
+                title="Lined Crate Balcony Herb Planter",
+                summary="Line the crate with cloth scrap and fill with potting mix for mint or coriander.",
+                ladder_level="repurpose",
+                tools_needed=["hammer", "sandpaper", "scissors"],
+                skill_level=0,
+                materials=[MaterialQty(material_id="cloth_scrap", qty=1), MaterialQty(material_id="soil_potting_kg", qty=2), MaterialQty(material_id="seeds_pack", qty=1)],
+                est_hours=1.5,
+                tags=["plants", "balcony"],
+                source_card_ids=["kb004"],
+                quality=0.86,
+            ),
+            Idea(
+                id="idea_4",
+                title="Open Pantry Vegetable Crate Basket",
+                summary="Wipe and reuse the intact crate as a breathable onion and potato kitchen basket.",
+                ladder_level="reuse",
+                tools_needed=["sandpaper"],
+                skill_level=0,
+                materials=[MaterialQty(material_id="sandpaper_sheet", qty=1)],
+                est_hours=0.5,
+                tags=["kitchen", "reuse"],
+                source_card_ids=["kb001"],
+                quality=0.82,
+            ),
+            Idea(
+                id="idea_5",
+                title="Wall-Mounted Crate Spice Shelf",
+                summary="Add a middle shelf and mount the crate on L-brackets for spice jars.",
+                ladder_level="upcycle",
+                tools_needed=["drill", "screwdriver", "sandpaper", "saw"],
+                skill_level=2,
+                materials=[MaterialQty(material_id="l_bracket_pair", qty=1), MaterialQty(material_id="screws_pack", qty=1)],
+                est_hours=3.5,
+                tags=["spice rack", "shelf"],
+                source_card_ids=["kb003"],
+                quality=0.84,
+            ),
+            Idea(
+                id="idea_6",
+                title="USB LED Bedside Crate Lamp",
+                summary="Attach wire mesh and a 5V USB LED strip inside the crate for soft reading light.",
+                ladder_level="upcycle",
+                tools_needed=["sandpaper", "scissors", "glue_gun"],
+                skill_level=1,
+                materials=[MaterialQty(material_id="led_strip_m", qty=1), MaterialQty(material_id="metal_mesh_piece", qty=1)],
+                est_hours=2.0,
+                tags=["lamp", "bedroom"],
+                source_card_ids=["kb050"],
+                quality=0.83,
+            ),
+            Idea(
+                id="idea_7",
+                title="Painted Crate Shoe Cubby",
+                summary="Reinforce joints, prime, and paint the crate for compact entryway slipper storage.",
+                ladder_level="upcycle",
+                tools_needed=["hammer", "sandpaper", "paintbrush"],
+                skill_level=1,
+                materials=[MaterialQty(material_id="paint_acrylic_small", qty=1), MaterialQty(material_id="brush_set_small", qty=1)],
+                est_hours=2.0,
+                tags=["entryway", "shoes"],
+                source_card_ids=["kb001"],
+                quality=0.8,
+            ),
+            Idea(
+                id="idea_8",
+                title="Vertical Crate Magazine Display",
+                summary="Stand the repaired crate upright on cork pads to hold tall textbooks and magazines.",
+                ladder_level="reuse",
+                tools_needed=["hammer", "sandpaper"],
+                skill_level=0,
+                materials=[MaterialQty(material_id="cork_sheet", qty=1), MaterialQty(material_id="nails_pack", qty=1)],
+                est_hours=1.0,
+                tags=["books", "study"],
+                source_card_ids=["kb002"],
+                quality=0.81,
+            ),
+        ]
+        return schema.model_validate({"ideas": [m.model_dump() for m in mock_ideas]})
 
     # Generic fallback for wrapper or custom schemas in mock mode.
     data: dict[str, Any] = {}
@@ -237,6 +346,7 @@ def generate_json(
     image_bytes: bytes | None = None,
     mime: str = "image/jpeg",
     agent: str = "",
+    temperature: float | None = None,
 ) -> T:
     """Call Gemini with a JSON schema and validate the output into a Pydantic model."""
     start = time.perf_counter()
@@ -254,6 +364,7 @@ def generate_json(
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=schema,
+        temperature=temperature,
     )
     contents: Any = (
         [prompt, types.Part.from_bytes(data=image_bytes, mime_type=mime)]

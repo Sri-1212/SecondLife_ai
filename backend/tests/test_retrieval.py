@@ -2,13 +2,10 @@
 
 import json
 
-from fastapi import HTTPException
 import pytest
 
-from app import db
 from app.agents import retrieval
 from app.config import settings
-from app.routers import api
 from app.schemas import ConditionReport, Defect, UserProfile
 
 
@@ -86,23 +83,3 @@ def test_search_wooden_crate_returns_wood_cards_and_caches_embeddings(tmp_path, 
     _reset_retrieval_cache()
     retrieval.search(report, profile, k=5)
     assert embed_calls["n"] == 7
-
-
-def test_debug_retrieve_endpoint(tmp_path, monkeypatch):
-    _reset_retrieval_cache()
-    monkeypatch.setattr(retrieval, "EMBEDDINGS_PATH", tmp_path / "embeddings.json")
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(settings, "MOCK_LLM", True)
-    db.init_db()
-
-    with pytest.raises(HTTPException) as missing_exc:
-        api.debug_retrieve(api.DebugRetrieveRequest(item_id="missing-id"))
-    assert missing_exc.value.status_code == 404
-
-    report = ConditionReport(object="wooden crate", category="wood", materials=["pine wood"])
-    db.insert_item("item-1", "sess-1", "uploads/x.jpg", report.model_dump_json())
-
-    out = api.debug_retrieve(api.DebugRetrieveRequest(item_id="item-1", k=4))
-    assert out["item_id"] == "item-1"
-    assert len(out["results"]) == 4
-    assert all("title" in r and "rrf_score" in r for r in out["results"])

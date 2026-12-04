@@ -98,3 +98,19 @@ def get_item(item_id: str) -> dict | None:
     with get_connection() as conn:
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
     return dict(row) if row is not None else None
+
+
+def save_ideas(item_id: str, ideas: list, scores: list[float] | None = None) -> None:
+    """Replace and store candidate ideas for an item in the ideas table."""
+    with get_connection() as conn:
+        conn.execute("DELETE FROM ideas WHERE item_id = ?", (item_id,))
+        for idx, idea in enumerate(ideas):
+            score = scores[idx] if scores and idx < len(scores) else 0.0
+            row_id = f"{item_id}__{idea.id}"
+            conn.execute(
+                """
+                INSERT INTO ideas (id, item_id, idea_json, score, selected)
+                VALUES (?, ?, ?, ?, 0)
+                """,
+                (row_id, item_id, idea.model_dump_json(), float(score)),
+            )
