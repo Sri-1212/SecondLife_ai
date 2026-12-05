@@ -6,6 +6,7 @@ const NAV_ITEMS = [
   { to: '/results', label: 'Results', end: false },
   { to: '/plan', label: 'Plan', end: false },
   { to: '/history', label: 'History', end: false },
+  { to: '/about', label: 'About', end: false },
 ];
 
 /** Top navigation bar with SecondLife AI brand and mobile-friendly route links. */

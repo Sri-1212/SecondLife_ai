@@ -97,13 +97,11 @@ export interface BomLine {
 
 export interface Plan {
   idea_id: string;
-  title?: string;
   steps: PlanStep[];
   bom: BomLine[];
   cost_lo: number;
   cost_hi: number;
   co2e_saved_kg: number;
-  co2_basis?: string;
   difficulty: string;
   total_hours: number;
   safety_notes: string[];
@@ -124,10 +122,7 @@ export interface IdeasResponse {
   rejected_ideas?: RejectedIdea[];
 }
 
-export interface PlanResponse {
-  plan_id: string;
-  plan: Plan;
-}
+export type PlanResponse = Plan;
 
 export interface RefineResponse {
   profile: UserProfile;

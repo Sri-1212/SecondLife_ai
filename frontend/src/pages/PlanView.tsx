@@ -9,6 +9,10 @@ import { StepList } from '../components/StepList';
 import { useAppState } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 
+function safeNumber(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
 function formatCostHeadline(lo: number, hi: number): string {
   const loRound = Math.round(lo);
   const hiRound = Math.round(hi);
@@ -18,14 +22,22 @@ function formatCostHeadline(lo: number, hi: number): string {
   return `Rs. ${loRound} – ${hiRound}`;
 }
 
-/** Plan view: fetches getPlan on arrival and renders cost breakdown, CO2 impact, steps, and rating. */
+/** Plan view: fetches flat Plan on arrival and renders cost breakdown, CO2 impact, steps, and rating. */
 export function PlanView() {
   const [searchParams] = useSearchParams();
   const { showErrorToast } = useToast();
-  const { sessionId, itemId, profile, selectedIdea, selectedPlan, setSelectedPlan } = useAppState();
+  const {
+    sessionId,
+    itemId,
+    profile,
+    rankedIdeas,
+    selectedIdea,
+    selectedPlan,
+    setSelectedPlan,
+  } = useAppState();
 
   const effectiveItemId = itemId || searchParams.get('item_id') || '';
-  const effectiveIdeaId = selectedIdea?.idea.id || searchParams.get('idea') || '';
+  const effectiveIdeaId = selectedIdea?.idea?.id || searchParams.get('idea') || '';
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
@@ -39,8 +51,8 @@ export function PlanView() {
     setIsLoading(true);
     setErrorInfo(null);
     try {
-      const response = await getPlan(effectiveItemId, effectiveIdeaId, profile);
-      setSelectedPlan(response);
+      const plan = await getPlan(effectiveItemId, effectiveIdeaId, profile);
+      setSelectedPlan(plan);
     } catch (err) {
       setErrorInfo(toFriendlyError(err, 'Failed to generate plan.'));
       showErrorToast(err, 'Failed to generate plan.');
@@ -54,7 +66,7 @@ export function PlanView() {
       return;
     }
     const requestKey = `${effectiveItemId}:${effectiveIdeaId}`;
-    if (selectedPlan && selectedPlan.plan.idea_id === effectiveIdeaId) {
+    if (selectedPlan && selectedPlan.idea_id === effectiveIdeaId) {
       return;
     }
     if (lastFetchedKeyRef.current === requestKey) {
@@ -128,11 +140,25 @@ export function PlanView() {
     return null;
   }
 
-  const { plan_id: planId, plan } = selectedPlan;
-  const planTitle = plan.title || selectedIdea?.idea.title || 'DIY Upcycling Plan';
-  const co2Basis =
-    plan.co2_basis ||
-    'Based on avoided virgin material production and landfill emissions from local emission factors.';
+  const plan = selectedPlan;
+  const targetIdeaId = plan.idea_id || effectiveIdeaId;
+  const matchingIdea =
+    (selectedIdea?.idea?.id === targetIdeaId ? selectedIdea : undefined) ??
+    rankedIdeas.find((entry) => entry.idea?.id === targetIdeaId);
+  const planTitle = matchingIdea?.idea?.title?.trim() || 'Your project plan';
+
+  const difficulty = typeof plan.difficulty === 'string' && plan.difficulty.trim()
+    ? plan.difficulty
+    : 'beginner';
+  const totalHours = safeNumber(plan.total_hours, 0);
+  const costLo = safeNumber(plan.cost_lo, 0);
+  const costHi = safeNumber(plan.cost_hi, costLo);
+  const co2SavedKg = safeNumber(plan.co2e_saved_kg, 0);
+  const safetyNotes = Array.isArray(plan.safety_notes) ? plan.safety_notes.filter(Boolean) : [];
+  const bom = Array.isArray(plan.bom) ? plan.bom : [];
+  const steps = Array.isArray(plan.steps) ? plan.steps : [];
+  const disclaimer = typeof plan.disclaimer === 'string' ? plan.disclaimer.trim() : '';
+  const stepStorageKey = `${effectiveItemId}_${targetIdeaId}`;
 
   return (
     <div className="space-y-5">
@@ -157,10 +183,10 @@ export function PlanView() {
       <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold capitalize text-emerald-900">
-            {plan.difficulty}
+            {difficulty}
           </span>
           <span className="inline-flex items-center rounded-full border border-stone-200 bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">
-            ⏱ {plan.total_hours} {plan.total_hours === 1 ? 'hr' : 'hrs'} total
+            ⏱ {totalHours} {totalHours === 1 ? 'hr' : 'hrs'} total
           </span>
         </div>
 
@@ -174,7 +200,7 @@ export function PlanView() {
               Estimated Material Cost
             </p>
             <p className="mt-1 text-3xl font-extrabold tracking-tight text-emerald-950">
-              {formatCostHeadline(plan.cost_lo, plan.cost_hi)}
+              {formatCostHeadline(costLo, costHi)}
             </p>
           </div>
 
@@ -183,22 +209,21 @@ export function PlanView() {
               Environmental Impact
             </p>
             <p className="mt-1 text-2xl font-extrabold tracking-tight text-teal-950">
-              {plan.co2e_saved_kg.toFixed(1)} kg CO2e saved
+              {co2SavedKg.toFixed(1)} kg CO2e saved
             </p>
-            <p className="mt-1 text-xs leading-snug text-teal-900/80">{co2Basis}</p>
           </div>
         </div>
       </section>
 
       {/* Amber safety notes */}
-      {plan.safety_notes.length > 0 && (
+      {safetyNotes.length > 0 && (
         <section
           aria-label="Safety notes"
           className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950 sm:p-5"
         >
           <h2 className="text-base font-bold">Safety Notes</h2>
           <ul className="mt-2 space-y-1.5 text-sm">
-            {plan.safety_notes.map((note, idx) => (
+            {safetyNotes.map((note, idx) => (
               <li key={`${note}-${idx}`} className="flex items-start gap-2">
                 <span aria-hidden="true" className="font-bold">
                   !
@@ -211,26 +236,22 @@ export function PlanView() {
       )}
 
       {/* Cost Breakdown BOM table */}
-      <CostBreakdown bom={plan.bom} costLo={plan.cost_lo} costHi={plan.cost_hi} />
+      <CostBreakdown bom={bom} costLo={costLo} costHi={costHi} />
 
       {/* Numbered interactive checklist */}
-      <StepList
-        key={planId || effectiveIdeaId}
-        planId={planId || effectiveIdeaId}
-        steps={plan.steps}
-      />
+      <StepList key={stepStorageKey} planId={stepStorageKey} steps={steps} />
 
       {/* Feedback rating widget */}
       <RatingWidget
         itemId={effectiveItemId}
-        ideaId={plan.idea_id || effectiveIdeaId}
+        ideaId={targetIdeaId}
         sessionId={sessionId}
       />
 
       {/* Disclaimer */}
-      {plan.disclaimer && (
+      {disclaimer && (
         <footer className="rounded-2xl border border-stone-200 bg-stone-100 px-4 py-3 text-xs leading-relaxed text-stone-600">
-          <strong>Disclaimer:</strong> {plan.disclaimer}
+          <strong>Disclaimer:</strong> {disclaimer}
         </footer>
       )}
     </div>

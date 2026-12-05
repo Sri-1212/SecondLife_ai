@@ -13,6 +13,38 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
 
+interface SampleItem {
+  id: string;
+  label: string;
+  caption: string;
+  url: string;
+  filename: string;
+}
+
+const SAMPLE_ITEMS: SampleItem[] = [
+  {
+    id: 'wooden-box',
+    label: 'Wooden Box',
+    caption: 'Weathered pine crate',
+    url: '/samples/wooden-box.jpg',
+    filename: 'wooden-box.jpg',
+  },
+  {
+    id: 'glass-jar',
+    label: 'Glass Jar',
+    caption: 'Empty mason jar',
+    url: '/samples/glass-jar.jpg',
+    filename: 'glass-jar.jpg',
+  },
+  {
+    id: 'plastic-bottle',
+    label: 'Plastic Bottle',
+    caption: 'Clear PET bottle',
+    url: '/samples/plastic-bottle.jpg',
+    filename: 'plastic-bottle.jpg',
+  },
+];
+
 function isSupportedImageFile(file: File): boolean {
   if (file.type) {
     return ALLOWED_MIME_TYPES.has(file.type.toLowerCase());
@@ -42,6 +74,8 @@ export function Upload() {
 
   const [isDragging, setIsDragging] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [showSamples, setShowSamples] = useState(false);
+  const [loadingSampleId, setLoadingSampleId] = useState<string | null>(null);
   const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
 
   function reportUploadError(err: ApiError) {
@@ -129,6 +163,29 @@ export function Upload() {
         'invalid_image',
       ),
     );
+  }
+
+  async function handlePickSample(sample: SampleItem) {
+    setLoadingSampleId(sample.id);
+    setErrorInfo(null);
+    try {
+      const response = await fetch(sample.url);
+      if (!response.ok) {
+        throw new Error(`Could not load sample image (${sample.label}).`);
+      }
+      const blob = await response.blob();
+      const file = new File([blob], sample.filename, {
+        type: blob.type || 'image/jpeg',
+      });
+      handleSelectFile(file);
+      setShowSamples(false);
+    } catch (err) {
+      const friendly = toFriendlyError(err, 'Could not load the sample image.');
+      setErrorInfo(friendly);
+      showToast(friendly.message, 'error', friendly.title);
+    } finally {
+      setLoadingSampleId(null);
+    }
   }
 
   async function handleAnalyze() {
@@ -224,7 +281,7 @@ export function Upload() {
               JPEG, PNG, or WebP up to 8 MB
             </p>
 
-            <div className="mt-5 flex w-full max-w-sm flex-col gap-2.5 sm:flex-row">
+            <div className="mt-5 flex w-full max-w-md flex-col gap-2.5 sm:flex-row">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -238,6 +295,14 @@ export function Upload() {
                 className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-xl border border-emerald-700 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 active:scale-[0.99]"
               >
                 Take Photo
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSamples((prev) => !prev)}
+                aria-expanded={showSamples}
+                className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-800 transition hover:border-emerald-600 hover:bg-emerald-50 active:scale-[0.99]"
+              >
+                Try a sample
               </button>
             </div>
           </div>
@@ -272,6 +337,15 @@ export function Upload() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setShowSamples((prev) => !prev)}
+                  disabled={isAnalyzing}
+                  aria-expanded={showSamples}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
+                >
+                  Try a sample
+                </button>
+                <button
+                  type="button"
                   onClick={handleResetPhoto}
                   disabled={isAnalyzing}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-xl px-3 py-2 text-sm font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-800 disabled:opacity-50"
@@ -296,6 +370,46 @@ export function Upload() {
                   {isAnalyzing ? 'Analysing...' : 'Analyse'}
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {showSamples && (
+          <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-stone-900">
+                Demo mode — pick a sample item
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowSamples(false)}
+                className="text-xs font-semibold text-stone-600 hover:text-stone-900"
+              >
+                Close
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {SAMPLE_ITEMS.map((sample) => (
+                <button
+                  key={sample.id}
+                  type="button"
+                  disabled={loadingSampleId !== null || isAnalyzing}
+                  onClick={() => void handlePickSample(sample)}
+                  className="flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-xs transition hover:border-emerald-600 hover:shadow-sm disabled:opacity-60"
+                >
+                  <img
+                    src={sample.url}
+                    alt={sample.label}
+                    className="h-32 w-full object-cover"
+                  />
+                  <div className="p-3">
+                    <p className="text-sm font-bold text-stone-900">
+                      {loadingSampleId === sample.id ? 'Loading…' : sample.label}
+                    </p>
+                    <p className="mt-0.5 text-xs text-stone-500">{sample.caption}</p>
+                  </div>
+                </button>
+              ))}
             </div>
           </div>
         )}

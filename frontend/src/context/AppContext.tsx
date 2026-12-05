@@ -5,7 +5,7 @@ import type {
   AnalyzeResponse,
   ConditionReport,
   HazardResult,
-  PlanResponse,
+  Plan,
   RankedIdea,
   RejectedIdea,
   UserProfile,
@@ -33,7 +33,7 @@ interface AppContextValue {
   rankedIdeas: RankedIdea[];
   rejectedIdeas: RejectedIdea[];
   selectedIdea: RankedIdea | null;
-  selectedPlan: PlanResponse | null;
+  selectedPlan: Plan | null;
   setSelectedFile: (file: File | null) => void;
   setImagePreviewUrl: (url: string | null) => void;
   setAnalysisResult: (result: AnalyzeResponse) => void;
@@ -42,7 +42,7 @@ interface AppContextValue {
   setIdeasResult: (ideas: RankedIdea[], rejected?: RejectedIdea[]) => void;
   setRankedIdeas: (ideas: RankedIdea[]) => void;
   setSelectedIdea: (idea: RankedIdea | null) => void;
-  setSelectedPlan: (plan: PlanResponse | null) => void;
+  setSelectedPlan: (plan: Plan | null) => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -60,7 +60,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [rankedIdeas, setRankedIdeas] = useState<RankedIdea[]>([]);
   const [rejectedIdeas, setRejectedIdeas] = useState<RejectedIdea[]>([]);
   const [selectedIdea, setSelectedIdea] = useState<RankedIdea | null>(null);
-  const [selectedPlan, setSelectedPlan] = useState<PlanResponse | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
 
   function setAnalysisResult(result: AnalyzeResponse) {
     setSessionId(result.session_id || getSessionId());
