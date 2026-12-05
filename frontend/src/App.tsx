@@ -4,6 +4,7 @@ import { Navbar } from './components/Navbar';
 import { ToastContainer } from './components/ToastContainer';
 import { AppProvider } from './context/AppContext';
 import { ToastProvider } from './context/ToastContext';
+import { About } from './pages/About';
 import { History } from './pages/History';
 import { PlanView } from './pages/PlanView';
 import { Profile } from './pages/Profile';
@@ -26,6 +27,7 @@ function App() {
                   <Route path="/results" element={<Results />} />
                   <Route path="/plan" element={<PlanView />} />
                   <Route path="/history" element={<History />} />
+                  <Route path="/about" element={<About />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </ErrorBoundary>
