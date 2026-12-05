@@ -18,6 +18,7 @@ from app.db import (
     get_idea_features,
     get_ideas,
     get_item,
+    get_llm_metrics,
     get_session_mean_rating,
     get_user_weights,
     insert_item,
@@ -43,14 +44,21 @@ ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 
 
 def _prepare_image(raw_bytes: bytes) -> tuple[bytes, str, str]:
-    """Validate JPEG/PNG/WebP image and resize longest side to max 1280px."""
+    """Verify real JPEG/PNG/WebP image with Pillow, strip EXIF metadata, and resize max side to 1280px."""
     try:
-        img = Image.open(io.BytesIO(raw_bytes))
-        img_format = (img.format or "").upper()
-        if img_format not in FORMAT_TO_MIME:
-            raise HTTPException(status_code=400, detail="Only JPEG, PNG, or WebP images are allowed.")
-        img = ImageOps.exif_transpose(img)
-    except UnidentifiedImageError as exc:
+        with Image.open(io.BytesIO(raw_bytes)) as probe:
+            img_format = (probe.format or "").upper()
+            if img_format not in FORMAT_TO_MIME:
+                raise HTTPException(status_code=400, detail="Only JPEG, PNG, or WebP images are allowed.")
+            # Verify integrity of image data beyond just the header.
+            probe.verify()
+
+        with Image.open(io.BytesIO(raw_bytes)) as opened:
+            opened.load()
+            img = ImageOps.exif_transpose(opened)
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="Invalid or corrupted image file.") from exc
 
     mime, ext = FORMAT_TO_MIME[img_format]
@@ -61,10 +69,15 @@ def _prepare_image(raw_bytes: bytes) -> tuple[bytes, str, str]:
 
     if img_format == "JPEG" and img.mode not in ("RGB", "L"):
         img = img.convert("RGB")
+    elif img.mode == "P":
+        img = img.convert("RGBA" if "transparency" in img.info else "RGB")
+
+    # Rebuild from raw pixel bytes so EXIF and embedded metadata are stripped before saving.
+    clean_img = Image.frombytes(img.mode, img.size, img.tobytes())
 
     buf = io.BytesIO()
     save_kwargs = {"quality": 90} if img_format in ("JPEG", "WEBP") else {}
-    img.save(buf, format=img_format, **save_kwargs)
+    clean_img.save(buf, format=img_format, **save_kwargs)
     return buf.getvalue(), mime, ext
 
 
@@ -87,7 +100,7 @@ def analyze_upload(
     if image.content_type and image.content_type.lower() not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(status_code=400, detail="Only JPEG, PNG, or WebP images are allowed.")
 
-    raw_bytes = image.file.read()
+    raw_bytes = image.file.read(MAX_IMAGE_BYTES + 1)
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Uploaded image file is empty.")
     if len(raw_bytes) > MAX_IMAGE_BYTES:
@@ -252,6 +265,12 @@ def submit_feedback(req: FeedbackRequest) -> dict:
 def read_history(session_id: str | None = None, limit: int = 50) -> dict:
     """Return analyzed items and cumulative plan impact totals for a session."""
     return get_history(session_id=session_id, limit=limit)
+
+
+@router.get("/metrics")
+def read_metrics() -> dict:
+    """Return average LLM latency and call counts per agent from llm_calls."""
+    return get_llm_metrics()
 
 
 class RefineRequest(BaseModel):

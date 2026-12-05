@@ -1,9 +1,12 @@
 """SQLite database connection and schema helpers."""
 
 import json
+import logging
 from pathlib import Path
 import sqlite3
+import uuid
 
+logger = logging.getLogger("secondlife.db")
 DB_PATH = Path(__file__).resolve().parents[1] / "secondlife.db"
 
 
@@ -69,10 +72,12 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS llm_calls (
                 id TEXT PRIMARY KEY,
                 stage TEXT NOT NULL,
+                agent TEXT NOT NULL DEFAULT '',
                 model TEXT NOT NULL,
                 prompt_tokens INTEGER NOT NULL DEFAULT 0,
                 completion_tokens INTEGER NOT NULL DEFAULT 0,
                 latency_ms REAL NOT NULL DEFAULT 0.0,
+                ok INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             """
@@ -96,6 +101,18 @@ def init_db() -> None:
         if "built" not in feedback_cols:
             conn.execute(
                 "ALTER TABLE feedback ADD COLUMN built INTEGER NOT NULL DEFAULT 0"
+            )
+
+        llm_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(llm_calls)").fetchall()
+        }
+        if "agent" not in llm_cols:
+            conn.execute(
+                "ALTER TABLE llm_calls ADD COLUMN agent TEXT NOT NULL DEFAULT ''"
+            )
+        if "ok" not in llm_cols:
+            conn.execute(
+                "ALTER TABLE llm_calls ADD COLUMN ok INTEGER NOT NULL DEFAULT 1"
             )
 
 
@@ -339,4 +356,77 @@ def get_history(session_id: str | None = None, limit: int = 50) -> dict:
             "co2e_saved_kg": round(float(totals_row["total_co2e"]), 2) if totals_row else 0.0,
             "cost_hi": round(float(totals_row["total_cost_hi"]), 2) if totals_row else 0.0,
         },
+    }
+
+
+def log_llm_call(
+    agent: str,
+    model: str,
+    latency_ms: float,
+    ok: bool,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+) -> None:
+    """Persist an LLM call record (agent, latency, ok) to the llm_calls table."""
+    resolved_agent = (agent or "unknown").strip() or "unknown"
+    params = (
+        str(uuid.uuid4()),
+        resolved_agent,
+        resolved_agent,
+        model,
+        int(prompt_tokens),
+        int(completion_tokens),
+        round(float(latency_ms), 3),
+        1 if ok else 0,
+    )
+    sql = """
+        INSERT INTO llm_calls (id, stage, agent, model, prompt_tokens, completion_tokens, latency_ms, ok)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """
+    try:
+        with get_connection() as conn:
+            conn.execute(sql, params)
+    except sqlite3.OperationalError:
+        try:
+            init_db()
+            with get_connection() as conn:
+                conn.execute(sql, params)
+        except sqlite3.Error as exc:
+            logger.warning("Failed to log llm_call to SQLite: %s", exc)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to log llm_call to SQLite: %s", exc)
+
+
+def get_llm_metrics() -> dict:
+    """Return average latency and call counts per agent from the llm_calls table."""
+    sql = """
+        SELECT
+            COALESCE(NULLIF(agent, ''), stage) AS agent_name,
+            COUNT(*) AS calls,
+            SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS ok_calls,
+            ROUND(AVG(latency_ms), 2) AS avg_latency_ms
+        FROM llm_calls
+        GROUP BY COALESCE(NULLIF(agent, ''), stage)
+        ORDER BY agent_name ASC
+    """
+    try:
+        with get_connection() as conn:
+            rows = conn.execute(sql).fetchall()
+    except sqlite3.OperationalError:
+        init_db()
+        with get_connection() as conn:
+            rows = conn.execute(sql).fetchall()
+
+    agents = [
+        {
+            "agent": row["agent_name"],
+            "calls": int(row["calls"]),
+            "ok_calls": int(row["ok_calls"] or 0),
+            "avg_latency_ms": round(float(row["avg_latency_ms"] or 0.0), 2),
+        }
+        for row in rows
+    ]
+    return {
+        "agents": agents,
+        "avg_latency_ms": {item["agent"]: item["avg_latency_ms"] for item in agents},
     }
