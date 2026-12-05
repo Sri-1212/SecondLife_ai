@@ -1,0 +1,16 @@
+file,profile,predicted_object,material,hazard_level,latency_ms,top3_idea_titles,constraint_satisfied
+glass_jar.jpeg,poor,glass jar,glass; stainless steel; rubber,warn,17040.38,Airtight Pantry Dry-Goods Container | Under-Shelf Hardware and Button Organizer | Bathroom Cotton Ball and Swab Dispenser,False
+glass_jar.jpeg,medium,glass jar,glass; stainless steel; rubber,warn,13742.47,Aromatic Potpourri Display Jar | Under-Shelf Screw Organizer | Clear Pantry Spice Jar,False
+glass_jar.jpeg,rich,glass jar,glass; stainless steel; rubber,warn,13993.13,Airtight Pantry Dry-Goods Storage | Jute-Wrapped Balcony Fairy Lantern | Mini Indoor Herb Terrarium,True
+old_chair.jpeg,poor,wooden chair,pine wood,none,11183.02,Reused Timber Pet Feeding Station | Rustic Wooden Stool Plant Stand | Secure Joint Gluing and Leg Tightening,False
+old_chair.jpeg,medium,wooden chair,pine wood,none,12815.82,Sandpaper Smoothing & Natural Wood Oil Polish | Jute Rope Wrapped Plant Stand Top | Glued and Screwed Wooden Chair Leg Repair,False
+old_chair.jpeg,rich,wooden chair,pine wood,none,11366.46,Glued & Screwed Wooden Chair Joint Repair | Divided Wooden Desk Organizer Tray | Compact Wooden Crate Storage Bin,True
+plastic_bottle.jpeg,poor,plastic bottle,plastic,none,11625.62,Epoxy-Patched Cracked Plastic Utility Repair | Plastic Bottle Plant Propagation Dome | Plastic Bottle Hanging Balcony Bird Feeder,False
+plastic_bottle.jpeg,medium,plastic bottle,plastic,none,13797.71,Epoxy-Patched Cracked Plastic Utility Repair | Decorative CD and Plastic Wall Accent Clock | Self-Watering PET Bottle Planter,False
+plastic_bottle.jpeg,rich,plastic bottle,plastic,none,14396.51,Epoxy-Reinforced Structural Base | Hanging Balcony Bird Feeder | Drilled Drainage Container,True
+torn_jeans.jpeg,poor,denim jeans,cotton denim,none,20744.0,No-Sew Denim Carry Bag | Denim Wrapped Storage Box | Denim Plant Pot Wrap,False
+torn_jeans.jpeg,medium,denim jeans,cotton denim,none,12215.71,Denim Pet Chew Toy | No-Sew Denim Carry Pouch | Denim Wrapped Storage Basket,False
+torn_jeans.jpeg,rich,denim jeans,cotton denim,none,24502.15,Denim Pocket Wall Tool & Desk Organizer | Denim Plant Wrap Pot Cover | Denim Fabric Coasters,True
+wooden_box.jpeg,poor,wooden crate,pine wood,none,13478.36,Reinforced Wooden Crate Storage Bin | Lined Wooden Crate Balcony Herb Box | Divided Wooden Crate Desk Organizer,False
+wooden_box.jpeg,medium,wooden crate,pine wood,none,15615.17,Reinforced Wooden Crate Storage Bin | Lined Wooden Crate Balcony Herb Box | Divided Wooden Crate Desk Organizer,False
+wooden_box.jpeg,rich,wooden crate,pine wood,none,14548.54,Reinforced Wooden Crate Storage Bin | Vertical Wooden Pallet Balcony Garden Rack | Wall-Mounted Wooden Crate Spice Shelf,True
