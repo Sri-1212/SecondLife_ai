@@ -6,14 +6,25 @@ import uuid
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app import pipeline
+from app import pfar, pipeline
 from app.agents.hazard import check_condition
 from app.agents.perception import analyze_image
 from app.agents.planner import make_plan
 from app.config import settings
-from app.db import get_history, get_ideas, get_item, insert_item, save_plan
+from app.db import (
+    get_history,
+    get_idea_features,
+    get_ideas,
+    get_item,
+    get_session_mean_rating,
+    get_user_weights,
+    insert_item,
+    save_feedback,
+    save_plan,
+    save_user_weights,
+)
 from app.llm import generate_text
 from app.schemas import ConditionReport, Idea, Plan, UserProfile
 
@@ -187,7 +198,82 @@ def create_plan(req: PlanRequest) -> Plan:
     return plan
 
 
+class FeedbackRequest(BaseModel):
+    """Request body for POST /api/feedback."""
+
+    session_id: str = ""
+    item_id: str
+    idea_id: str
+    rating: int = Field(ge=1, le=5)
+    built: bool = False
+    comment: str = ""
+
+
+@router.post("/feedback")
+def submit_feedback(req: FeedbackRequest) -> dict:
+    """Save feedback, update session PFAR weights via exponentiated gradient, and return them."""
+    resolved_session_id = req.session_id.strip()
+    if not resolved_session_id:
+        item_row = get_item(req.item_id)
+        resolved_session_id = (item_row.get("session_id") if item_row else "") or "default"
+
+    current_weights = get_user_weights(resolved_session_id) or dict(pfar.DEFAULT_WEIGHTS)
+    mean_rating = get_session_mean_rating(resolved_session_id)
+    save_feedback(
+        feedback_id=str(uuid.uuid4()),
+        session_id=resolved_session_id,
+        item_id=req.item_id,
+        idea_id=req.idea_id,
+        rating=req.rating,
+        built=req.built,
+        comment=req.comment,
+    )
+
+    idea_features = get_idea_features(req.item_id, req.idea_id)
+    new_weights = pfar.update_weights(
+        weights=current_weights,
+        features_of_rated_idea=idea_features,
+        rating=req.rating,
+        mean_rating=mean_rating,
+        eta=0.1,
+    )
+    save_user_weights(resolved_session_id, new_weights)
+
+    return {
+        "status": "ok",
+        "session_id": resolved_session_id,
+        "mean_rating": mean_rating,
+        "weights": new_weights,
+        "updated_weights": new_weights,
+    }
+
+
 @router.get("/history")
 def read_history(session_id: str | None = None, limit: int = 50) -> dict:
     """Return analyzed items and cumulative plan impact totals for a session."""
     return get_history(session_id=session_id, limit=limit)
+
+
+class RefineRequest(BaseModel):
+    """Request body for POST /api/refine."""
+
+    item_id: str
+    message: str
+    profile: UserProfile
+    session_id: str = ""
+
+
+@router.post("/refine")
+def refine_ideas(req: RefineRequest) -> dict:
+    """Apply chat refinement to UserProfile and re-rank cached ideas via PFAR."""
+    try:
+        return pipeline.run_refine(req.item_id, req.message, req.profile, session_id=req.session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Model returned invalid structured JSON: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Refinement failed: {exc}") from exc

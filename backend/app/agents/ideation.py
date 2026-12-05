@@ -123,12 +123,17 @@ def _build_prompt(
         "Strict rules:\n"
         "1. Return exactly 8 ideas spanning at least 3 different ladder_level values.\n"
         "2. No two ideas may share the same end-use.\n"
-        "3. Every idea must list source_card_ids chosen ONLY from the RetrievedProjectCards ids above.\n"
-        "4. Every material in materials[] must use an exact material_id from the Allowed material_ids list.\n"
-        "5. Every tool in tools_needed[] must use an exact name from the Allowed tool names list.\n"
-        "6. Never propose unsafe steps or anything involving blocked hazards (e.g. opening batteries, mains wiring).\n"
-        "7. Respect visible defects (e.g. do not suggest heavy load-bearing use if joints are loose unless repair is included).\n"
-        "8. Set quality (0.0 to 1.0) as an honest feasibility self-score.\n"
+        "3. The pool of 8 must span budgets and effort:\n"
+        "   - At least 3 ideas that cost under Rs.100 and need no power tools (hands, scissors, or hammer only).\n"
+        "   - At least 2 mid-range ideas (moderate cost and effort).\n"
+        "   - At least 2 ambitious ideas that need power tools.\n"
+        "4. If UserProfile.preferences is not empty, include at least 2 ideas whose tags[] match a preference.\n"
+        "5. Every idea must list source_card_ids chosen ONLY from the RetrievedProjectCards ids above.\n"
+        "6. Every material in materials[] must use an exact material_id from the Allowed material_ids list.\n"
+        "7. Every tool in tools_needed[] must use an exact name from the Allowed tool names list.\n"
+        "8. Never propose unsafe steps or anything involving blocked hazards (e.g. opening batteries, mains wiring).\n"
+        "9. Respect visible defects (e.g. do not suggest heavy load-bearing use if joints are loose unless repair is included).\n"
+        "10. Set quality (0.0 to 1.0) as an honest feasibility self-score.\n"
     )
 
 

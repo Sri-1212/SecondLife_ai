@@ -18,7 +18,7 @@ function formatCostHeadline(lo: number, hi: number): string {
 /** Plan view: fetches getPlan on arrival and renders cost breakdown, CO2 impact, steps, and rating. */
 export function PlanView() {
   const [searchParams] = useSearchParams();
-  const { itemId, profile, selectedIdea, selectedPlan, setSelectedPlan } = useAppState();
+  const { sessionId, itemId, profile, selectedIdea, selectedPlan, setSelectedPlan } = useAppState();
 
   const effectiveItemId = itemId || searchParams.get('item_id') || '';
   const effectiveIdeaId = selectedIdea?.idea.id || searchParams.get('idea') || '';
@@ -231,7 +231,11 @@ export function PlanView() {
       />
 
       {/* Feedback rating widget */}
-      <RatingWidget itemId={effectiveItemId} ideaId={plan.idea_id || effectiveIdeaId} />
+      <RatingWidget
+        itemId={effectiveItemId}
+        ideaId={plan.idea_id || effectiveIdeaId}
+        sessionId={sessionId}
+      />
 
       {/* Disclaimer */}
       {plan.disclaimer && (

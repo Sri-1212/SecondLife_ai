@@ -169,3 +169,38 @@ def test_ideas_endpoint_happy_path_and_502_on_invalid_json(tmp_path, monkeypatch
     with pytest.raises(HTTPException) as exc:
         api.generate_ideas(req)
     assert exc.value.status_code == 502
+
+
+def test_build_prompt_includes_pool_diversity_and_preference_rules():
+    report = ConditionReport(object="wooden crate", category="wood", materials=["pine wood"])
+    cards = [
+        {
+            "id": "kb001",
+            "title": "Crate Bin",
+            "summary": "Repair crate",
+            "ladder_level": "repair",
+            "tools_needed": ["hammer"],
+            "materials_needed": ["nails_pack"],
+        }
+    ]
+    profile = UserProfile(preferences=["desk organizer", "natural wood"])
+
+    prompt = ideation._build_prompt(
+        report=report,
+        cards=cards,
+        profile=profile,
+        allowed_materials=["nails_pack"],
+        allowed_tools=["hammer", "drill"],
+    )
+    lower = prompt.lower()
+
+    assert "no two ideas may share the same end-use" in lower
+    assert "under rs.100" in lower
+    assert "no power tools" in lower
+    assert "hands, scissors, or hammer only" in lower
+    assert "at least 3 ideas" in lower
+    assert "at least 2 mid-range ideas" in lower
+    assert "at least 2 ambitious ideas that need power tools" in lower
+    assert "preferences" in lower
+    assert "at least 2 ideas whose tags[] match a preference" in lower
+
