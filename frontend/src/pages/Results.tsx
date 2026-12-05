@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getIdeas } from '../api';
+import { ChatBox } from '../components/ChatBox';
 import { IdeaCard } from '../components/IdeaCard';
 import { useAppState } from '../context/AppContext';
-import type { RankedIdea } from '../types';
+import type { RankedIdea, RefineResponse } from '../types';
 
 function ResultsSkeleton() {
   return (
@@ -37,11 +38,13 @@ function ResultsSkeleton() {
 export function Results() {
   const navigate = useNavigate();
   const {
+    sessionId,
     itemId,
     condition,
     profile,
     rankedIdeas,
     rejectedIdeas,
+    setProfile,
     setIdeasResult,
     setSelectedIdea,
     setSelectedPlan,
@@ -65,6 +68,11 @@ export function Results() {
     } finally {
       setIsLoading(false);
     }
+  }
+
+  function handleRefined(response: RefineResponse) {
+    setProfile(response.profile);
+    setIdeasResult(response.ranked || [], response.rejected || []);
   }
 
   function handleMakePlan(rankedIdea: RankedIdea) {
@@ -109,6 +117,15 @@ export function Results() {
         >
           {error}
         </div>
+      )}
+
+      {itemId && (
+        <ChatBox
+          itemId={itemId}
+          profile={profile}
+          sessionId={sessionId}
+          onRefined={handleRefined}
+        />
       )}
 
       {isLoading ? (

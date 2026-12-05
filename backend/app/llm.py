@@ -90,7 +90,7 @@ def _call_with_retry(fn: Any, *, agent: str, model: str) -> Any:
     raise RuntimeError(f"Gemini call failed after retries: {last_exc}")
 
 
-def _mock_wooden_crate(schema: type[T]) -> T:
+def _mock_wooden_crate(schema: type[T], prompt: str = "") -> T:
     """Return deterministic mock data for a wooden crate matching the given schema."""
     if schema is ConditionReport:
         return ConditionReport(
@@ -326,6 +326,38 @@ def _mock_wooden_crate(schema: type[T]) -> T:
         ]
         return schema.model_validate({"ideas": [m.model_dump() for m in mock_ideas]})
 
+    if schema.__name__ == "ProfileDelta":
+        msg_line = ""
+        for line in prompt.splitlines():
+            if line.lower().startswith("user message:"):
+                msg_line = line.split(":", 1)[1].strip().lower()
+                break
+        forbid_tools: list[str] = []
+        add_prefs: list[str] = []
+        reply = "Got it — I updated your preferences and re-ranked your ideas."
+        if "glue" in msg_line:
+            forbid_tools.append("glue_gun")
+            add_prefs.append("no glue")
+            reply = "No problem — I avoided ideas that need a glue gun and re-ranked your options."
+        else:
+            for tool_name in ("drill", "saw", "cutter", "scissors", "hammer", "screwdriver", "paintbrush", "pliers"):
+                if tool_name in msg_line and any(neg in msg_line for neg in ("no ", "don't have", "dont have", "without")):
+                    forbid_tools.append(tool_name)
+                    reply = f"Got it — I excluded ideas that need a {tool_name} and re-ranked your options."
+        return schema.model_validate(
+            {
+                "budget_multiplier": None,
+                "set_budget": None,
+                "forbid_tools": forbid_tools,
+                "add_tools": [],
+                "add_preferences": add_prefs,
+                "skill_override": None,
+                "time_hours": None,
+                "safety_context": None,
+                "reply": reply,
+            }
+        )
+
     # Generic fallback for wrapper or custom schemas in mock mode.
     data: dict[str, Any] = {}
     for name, field_info in schema.model_fields.items():
@@ -389,7 +421,7 @@ def generate_json(
     """Call Gemini with a JSON schema and validate the output into a Pydantic model."""
     start = time.perf_counter()
     if settings.MOCK_LLM:
-        result = _mock_wooden_crate(schema)
+        result = _mock_wooden_crate(schema, prompt=prompt)
         latency_ms = (time.perf_counter() - start) * 1000.0
         logger.info(
             "llm_call agent=%s model=mock latency_ms=%.1f status=ok",

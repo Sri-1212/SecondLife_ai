@@ -4,6 +4,7 @@ import type {
   HistoryResponse,
   IdeasResponse,
   PlanResponse,
+  RefineResponse,
   UserProfile,
 } from './types';
 
@@ -147,21 +148,21 @@ export async function getPlan(
   });
 }
 
-/** Refine an existing DIY plan based on a user instruction. */
+/** Refine profile constraints via chat and re-rank cached ideas via PFAR. */
 export async function refine(
-  planId: string,
-  instruction: string,
+  itemId: string,
+  message: string,
   profile: UserProfile,
-  language = 'en',
-): Promise<PlanResponse> {
-  return requestJson<PlanResponse>('/api/refine', {
+  sessionId?: string,
+): Promise<RefineResponse> {
+  return requestJson<RefineResponse>('/api/refine', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      plan_id: planId,
-      instruction,
+      item_id: itemId,
+      message,
       profile,
-      language,
+      session_id: sessionId || getSessionId(),
     }),
   });
 }

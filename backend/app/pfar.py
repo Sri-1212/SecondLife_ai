@@ -58,7 +58,12 @@ def hard_ok(
         return False, "Flagged as unsafe by hazard check"
 
     forbidden = {t.strip().lower() for t in profile.forbidden_tools if t and t.strip()}
-    blocked_tools = [t for t in idea.tools_needed if t.strip().lower() in forbidden]
+    blocked_tools = [
+        t
+        for t in idea.tools_needed
+        if t.strip().lower() in forbidden
+        or any(len(f) >= 4 and f in t.strip().lower() for f in forbidden)
+    ]
     if blocked_tools:
         return False, f"Requires forbidden tool: {', '.join(blocked_tools)}"
 

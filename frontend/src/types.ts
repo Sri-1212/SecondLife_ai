@@ -129,6 +129,14 @@ export interface PlanResponse {
   plan: Plan;
 }
 
+export interface RefineResponse {
+  profile: UserProfile;
+  reply: string;
+  ranked: RankedIdea[];
+  rejected?: RejectedIdea[];
+  message?: string | null;
+}
+
 export interface FeedbackResponse {
   status: string;
   session_id?: string;

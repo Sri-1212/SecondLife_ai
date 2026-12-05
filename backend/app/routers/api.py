@@ -252,3 +252,28 @@ def submit_feedback(req: FeedbackRequest) -> dict:
 def read_history(session_id: str | None = None, limit: int = 50) -> dict:
     """Return analyzed items and cumulative plan impact totals for a session."""
     return get_history(session_id=session_id, limit=limit)
+
+
+class RefineRequest(BaseModel):
+    """Request body for POST /api/refine."""
+
+    item_id: str
+    message: str
+    profile: UserProfile
+    session_id: str = ""
+
+
+@router.post("/refine")
+def refine_ideas(req: RefineRequest) -> dict:
+    """Apply chat refinement to UserProfile and re-rank cached ideas via PFAR."""
+    try:
+        return pipeline.run_refine(req.item_id, req.message, req.profile, session_id=req.session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Model returned invalid structured JSON: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Refinement failed: {exc}") from exc
