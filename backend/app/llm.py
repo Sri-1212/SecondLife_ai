@@ -10,6 +10,7 @@ from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
+from app import db
 from app.config import settings
 from app.schemas import (
     BomLine,
@@ -56,11 +57,22 @@ def _call_with_retry(fn: Any, *, agent: str, model: str) -> Any:
         try:
             result = fn()
             latency_ms = (time.perf_counter() - start) * 1000.0
+            usage = getattr(result, "usage_metadata", None)
+            prompt_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+            completion_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
             logger.info(
                 "llm_call agent=%s model=%s latency_ms=%.1f status=ok",
                 agent or "unknown",
                 model,
                 latency_ms,
+            )
+            db.log_llm_call(
+                agent=agent or "unknown",
+                model=model,
+                latency_ms=latency_ms,
+                ok=True,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
             )
             return result
         except Exception as exc:
@@ -84,6 +96,12 @@ def _call_with_retry(fn: Any, *, agent: str, model: str) -> Any:
                 model,
                 latency_ms,
                 exc,
+            )
+            db.log_llm_call(
+                agent=agent or "unknown",
+                model=model,
+                latency_ms=latency_ms,
+                ok=False,
             )
             raise
 
@@ -428,6 +446,12 @@ def generate_json(
             agent or "unknown",
             latency_ms,
         )
+        db.log_llm_call(
+            agent=agent or "unknown",
+            model="mock",
+            latency_ms=latency_ms,
+            ok=True,
+        )
         return result
 
     client = _get_client()
@@ -496,6 +520,12 @@ def generate_text(prompt: str, agent: str = "") -> str:
             agent or "unknown",
             latency_ms,
         )
+        db.log_llm_call(
+            agent=agent or "unknown",
+            model="mock",
+            latency_ms=latency_ms,
+            ok=True,
+        )
         return "Hello from SecondLife AI mock mode! Ready to upcycle your wooden crate."
 
     client = _get_client()
@@ -523,6 +553,12 @@ def embed(texts: list[str], agent: str = "embed") -> list[list[float]]:
             "llm_call agent=%s model=mock latency_ms=%.1f status=ok",
             agent,
             latency_ms,
+        )
+        db.log_llm_call(
+            agent=agent or "embed",
+            model="mock",
+            latency_ms=latency_ms,
+            ok=True,
         )
         return vectors
 
