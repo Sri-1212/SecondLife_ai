@@ -27,9 +27,12 @@ def run_ideas(item_id: str, profile: UserProfile) -> dict:
 
     cards = retrieval.search(report, profile, k=8)
     pool = ideation.generate_candidates(report, cards, profile)
-    pfar_out = pfar.rank(pool, profile, report, k=3)
+    session_id = row.get("session_id") or ""
+    session_weights = db.get_user_weights(session_id) if session_id else None
+    pfar_out = pfar.rank(pool, profile, report, weights=session_weights, k=3)
     scores = [pfar_out["scores_by_id"].get(idea.id, 0.0) for idea in pool]
-    db.save_ideas(item_id, pool, scores=scores)
+    features_list = [pfar_out.get("features_by_id", {}).get(idea.id, {}) for idea in pool]
+    db.save_ideas(item_id, pool, scores=scores, features_list=features_list)
 
     return {
         "safe_mode": False,

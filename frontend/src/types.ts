@@ -131,7 +131,10 @@ export interface PlanResponse {
 
 export interface FeedbackResponse {
   status: string;
-  updated_weights?: number[];
+  session_id?: string;
+  mean_rating?: number;
+  weights?: Record<string, number>;
+  updated_weights?: Record<string, number> | number[];
 }
 
 export interface HistoryItem {

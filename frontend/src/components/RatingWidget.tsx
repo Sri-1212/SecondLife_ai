@@ -1,19 +1,32 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { sendFeedback } from '../api';
 
 interface RatingWidgetProps {
   itemId: string;
   ideaId: string;
+  sessionId?: string;
 }
 
-/** 1–5 star feedback widget with 'I built this' toggle; errors are caught silently. */
-export function RatingWidget({ itemId, ideaId }: RatingWidgetProps) {
+const TOAST_MESSAGE = 'Thanks, we will tune future ideas for you';
+
+/** 1–5 star feedback widget with 'I built this' toggle wired to POST /api/feedback. */
+export function RatingWidget({ itemId, ideaId, sessionId }: RatingWidgetProps) {
   const [rating, setRating] = useState<number>(0);
   const [built, setBuilt] = useState<boolean>(false);
   const [saved, setSaved] = useState<boolean>(false);
+  const [showToast, setShowToast] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showToast) {
+      return;
+    }
+    const timer = window.setTimeout(() => setShowToast(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [showToast]);
 
   async function submitFeedback(nextRating: number, nextBuilt: boolean) {
-    setSaved(true);
+    setError(null);
     try {
       await sendFeedback(
         itemId,
@@ -21,9 +34,12 @@ export function RatingWidget({ itemId, ideaId }: RatingWidgetProps) {
         nextRating || 5,
         nextBuilt ? 'I built this' : '',
         nextBuilt,
+        sessionId,
       );
-    } catch {
-      // Backend /api/feedback endpoint is added later; ignore errors silently for now.
+      setSaved(true);
+      setShowToast(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save feedback.');
     }
   }
 
@@ -89,9 +105,23 @@ export function RatingWidget({ itemId, ideaId }: RatingWidgetProps) {
       </div>
 
       {saved && (
-        <p className="mt-3 text-xs font-medium text-emerald-800">
-          Thanks! Feedback recorded for this session.
+        <p className="mt-3 text-xs font-medium text-emerald-800">{TOAST_MESSAGE}</p>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-3 text-xs font-medium text-red-700">
+          {error}
         </p>
+      )}
+
+      {showToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 rounded-xl border border-emerald-700 bg-emerald-800 px-4 py-3 text-sm font-semibold text-white shadow-lg"
+        >
+          {TOAST_MESSAGE}
+        </div>
       )}
     </section>
   );

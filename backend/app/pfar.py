@@ -161,6 +161,28 @@ def score(feature_scores: dict[str, float], weights: dict[str, float] | None = N
     return round(total, 6)
 
 
+def update_weights(
+    weights: dict[str, float],
+    features_of_rated_idea: dict[str, float],
+    rating: float,
+    mean_rating: float,
+    eta: float = 0.1,
+) -> dict[str, float]:
+    """Update PFAR weights via exponentiated gradient, clamp to [0.02, 0.5], and normalize."""
+    base = weights if weights else DEFAULT_WEIGHTS
+    clamped: dict[str, float] = {}
+    for key, w_val in base.items():
+        alt_key = key.removeprefix("f_") if key.startswith("f_") else f"f_{key}"
+        f_val = float(features_of_rated_idea.get(key, features_of_rated_idea.get(alt_key, 0.0)))
+        updated = float(w_val) * math.exp(eta * (float(rating) - float(mean_rating)) * f_val)
+        clamped[key] = max(0.02, min(0.5, updated))
+
+    total = sum(clamped.values())
+    if total <= 0.0:
+        return dict(DEFAULT_WEIGHTS)
+    return {key: val / total for key, val in clamped.items()}
+
+
 def mmr(
     scores: list[float],
     vecs: list[list[float]],
@@ -281,6 +303,7 @@ def rank(
     survivors: list[dict] = []
     rejected: list[dict] = []
     scores_by_id: dict[str, float] = {}
+    features_by_id: dict[str, dict[str, float]] = {}
 
     for idx, idea in enumerate(ideas):
         cost_lo, cost_hi = idea_cost(idea, profile)
@@ -303,6 +326,7 @@ def rank(
         )
         total_score = score(feats, w)
         scores_by_id[idea.id] = total_score
+        features_by_id[idea.id] = feats
 
         # Pick top 3 features by weighted contribution w_j * f_j for plain-English explanations.
         top_keys = sorted(
@@ -345,5 +369,6 @@ def rank(
         "ranked": ranked_top,
         "rejected": rejected,
         "scores_by_id": scores_by_id,
+        "features_by_id": features_by_id,
         "message": message,
     }

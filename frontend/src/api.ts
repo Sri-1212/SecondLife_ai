@@ -173,11 +173,13 @@ export async function sendFeedback(
   rating: number,
   comment = '',
   built = false,
+  sessionId?: string,
 ): Promise<FeedbackResponse> {
   return requestJson<FeedbackResponse>('/api/feedback', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      session_id: sessionId || getSessionId(),
       item_id: itemId,
       idea_id: ideaId,
       rating,

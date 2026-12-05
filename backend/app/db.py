@@ -33,6 +33,7 @@ def init_db() -> None:
                 item_id TEXT NOT NULL,
                 idea_json TEXT NOT NULL,
                 score REAL NOT NULL DEFAULT 0.0,
+                features_json TEXT NOT NULL DEFAULT '{}',
                 selected INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
@@ -50,9 +51,11 @@ def init_db() -> None:
 
             CREATE TABLE IF NOT EXISTS feedback (
                 id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL DEFAULT '',
                 item_id TEXT NOT NULL,
                 idea_id TEXT NOT NULL,
                 rating INTEGER NOT NULL,
+                built INTEGER NOT NULL DEFAULT 0,
                 comment TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
@@ -74,6 +77,26 @@ def init_db() -> None:
             );
             """
         )
+        # Add columns cleanly if upgrading an existing local secondlife.db.
+        idea_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(ideas)").fetchall()
+        }
+        if "features_json" not in idea_cols:
+            conn.execute(
+                "ALTER TABLE ideas ADD COLUMN features_json TEXT NOT NULL DEFAULT '{}'"
+            )
+
+        feedback_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(feedback)").fetchall()
+        }
+        if "session_id" not in feedback_cols:
+            conn.execute(
+                "ALTER TABLE feedback ADD COLUMN session_id TEXT NOT NULL DEFAULT ''"
+            )
+        if "built" not in feedback_cols:
+            conn.execute(
+                "ALTER TABLE feedback ADD COLUMN built INTEGER NOT NULL DEFAULT 0"
+            )
 
 
 def insert_item(
@@ -101,20 +124,103 @@ def get_item(item_id: str) -> dict | None:
     return dict(row) if row is not None else None
 
 
-def save_ideas(item_id: str, ideas: list, scores: list[float] | None = None) -> None:
-    """Replace and store candidate ideas for an item in the ideas table."""
+def save_ideas(
+    item_id: str,
+    ideas: list,
+    scores: list[float] | None = None,
+    features_list: list[dict[str, float]] | None = None,
+) -> None:
+    """Replace and store candidate ideas, scores, and PFAR features for an item."""
     with get_connection() as conn:
         conn.execute("DELETE FROM ideas WHERE item_id = ?", (item_id,))
         for idx, idea in enumerate(ideas):
             score = scores[idx] if scores and idx < len(scores) else 0.0
+            feats = features_list[idx] if features_list and idx < len(features_list) else {}
             row_id = f"{item_id}__{idea.id}"
             conn.execute(
                 """
-                INSERT INTO ideas (id, item_id, idea_json, score, selected)
-                VALUES (?, ?, ?, ?, 0)
+                INSERT INTO ideas (id, item_id, idea_json, score, features_json, selected)
+                VALUES (?, ?, ?, ?, ?, 0)
                 """,
-                (row_id, item_id, idea.model_dump_json(), float(score)),
+                (row_id, item_id, idea.model_dump_json(), float(score), json.dumps(feats)),
             )
+
+
+def get_idea_features(item_id: str, idea_id: str) -> dict[str, float]:
+    """Return stored PFAR feature_scores dict for a candidate idea, or {} if missing."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT features_json FROM ideas WHERE id = ? AND item_id = ?",
+            (f"{item_id}__{idea_id}", item_id),
+        ).fetchone()
+    if row is None or not row["features_json"]:
+        return {}
+    data = json.loads(row["features_json"])
+    return data if isinstance(data, dict) else {}
+
+
+def get_user_weights(session_id: str) -> dict[str, float] | None:
+    """Load saved PFAR weights for a session from user_weights, or None if not set."""
+    if not session_id or not session_id.strip():
+        return None
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT weights_json FROM user_weights WHERE id = ?",
+            (session_id.strip(),),
+        ).fetchone()
+    if row is None or not row["weights_json"]:
+        return None
+    data = json.loads(row["weights_json"])
+    return {str(k): float(v) for k, v in data.items()} if isinstance(data, dict) else None
+
+
+def save_user_weights(session_id: str, weights: dict[str, float]) -> None:
+    """Insert or update learned PFAR weights for a session in user_weights."""
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_weights (id, weights_json, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(id) DO UPDATE SET
+                weights_json = excluded.weights_json,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (session_id.strip(), json.dumps(weights)),
+        )
+
+
+def get_session_mean_rating(session_id: str) -> float:
+    """Return the running mean rating for a session, or 3.0 if no prior ratings exist."""
+    if not session_id or not session_id.strip():
+        return 3.0
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT AVG(rating) AS avg_rating, COUNT(*) AS cnt FROM feedback WHERE session_id = ?",
+            (session_id.strip(),),
+        ).fetchone()
+    if row is None or int(row["cnt"] or 0) == 0 or row["avg_rating"] is None:
+        return 3.0
+    return float(row["avg_rating"])
+
+
+def save_feedback(
+    feedback_id: str,
+    session_id: str,
+    item_id: str,
+    idea_id: str,
+    rating: int,
+    built: bool = False,
+    comment: str = "",
+) -> None:
+    """Persist a user rating and built flag in the feedback table."""
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO feedback (id, session_id, item_id, idea_id, rating, built, comment)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (feedback_id, session_id.strip(), item_id, idea_id, int(rating), int(bool(built)), comment),
+        )
 
 
 def get_ideas(item_id: str) -> list[dict]:
