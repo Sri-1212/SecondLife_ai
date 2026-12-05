@@ -3,7 +3,7 @@ import type {
   FeedbackResponse,
   HistoryResponse,
   IdeasResponse,
-  PlanResponse,
+  Plan,
   RefineResponse,
   UserProfile,
 } from './types';
@@ -250,8 +250,8 @@ export async function getPlan(
   ideaId: string,
   profile: UserProfile,
   language = 'en',
-): Promise<PlanResponse> {
-  return requestJson<PlanResponse>('/api/plan', {
+): Promise<Plan> {
+  return requestJson<Plan>('/api/plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
