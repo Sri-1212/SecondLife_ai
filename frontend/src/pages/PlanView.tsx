@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getPlan } from '../api';
+import { getPlan, toFriendlyError } from '../api';
+import type { FriendlyErrorInfo } from '../api';
 import { CostBreakdown } from '../components/CostBreakdown';
+import { ErrorState } from '../components/ErrorState';
 import { RatingWidget } from '../components/RatingWidget';
 import { StepList } from '../components/StepList';
 import { useAppState } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 
 function formatCostHeadline(lo: number, hi: number): string {
   const loRound = Math.round(lo);
@@ -18,13 +21,14 @@ function formatCostHeadline(lo: number, hi: number): string {
 /** Plan view: fetches getPlan on arrival and renders cost breakdown, CO2 impact, steps, and rating. */
 export function PlanView() {
   const [searchParams] = useSearchParams();
+  const { showErrorToast } = useToast();
   const { sessionId, itemId, profile, selectedIdea, selectedPlan, setSelectedPlan } = useAppState();
 
   const effectiveItemId = itemId || searchParams.get('item_id') || '';
   const effectiveIdeaId = selectedIdea?.idea.id || searchParams.get('idea') || '';
 
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
   const lastFetchedKeyRef = useRef<string | null>(null);
 
   const fetchPlan = useCallback(async () => {
@@ -33,16 +37,17 @@ export function PlanView() {
     }
     lastFetchedKeyRef.current = `${effectiveItemId}:${effectiveIdeaId}`;
     setIsLoading(true);
-    setError(null);
+    setErrorInfo(null);
     try {
       const response = await getPlan(effectiveItemId, effectiveIdeaId, profile);
       setSelectedPlan(response);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate plan.');
+      setErrorInfo(toFriendlyError(err, 'Failed to generate plan.'));
+      showErrorToast(err, 'Failed to generate plan.');
     } finally {
       setIsLoading(false);
     }
-  }, [effectiveItemId, effectiveIdeaId, profile, setSelectedPlan]);
+  }, [effectiveItemId, effectiveIdeaId, profile, setSelectedPlan, showErrorToast]);
 
   useEffect(() => {
     if (!effectiveItemId || !effectiveIdeaId) {
@@ -105,32 +110,17 @@ export function PlanView() {
     );
   }
 
-  if (error) {
+  if (errorInfo) {
     return (
-      <div className="space-y-4">
-        <div
-          role="alert"
-          className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-950"
-        >
-          <p className="font-bold">Could not load your plan</p>
-          <p className="mt-1 text-sm">{error}</p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => void fetchPlan()}
-            className="inline-flex min-h-[44px] items-center rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-          >
-            Try again
-          </button>
-          <Link
-            to="/results"
-            className="inline-flex min-h-[44px] items-center rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-50"
-          >
-            ← Back to Results
-          </Link>
-        </div>
-      </div>
+      <ErrorState
+        title={errorInfo.title}
+        message={errorInfo.message}
+        kind={errorInfo.kind}
+        variant="screen"
+        onRetry={() => void fetchPlan()}
+        backTo="/results"
+        backLabel="← Back to Results"
+      />
     );
   }
 

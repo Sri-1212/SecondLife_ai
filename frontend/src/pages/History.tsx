@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getHistory } from '../api';
+import { getHistory, toFriendlyError } from '../api';
+import type { FriendlyErrorInfo } from '../api';
+import { ErrorState } from '../components/ErrorState';
 import { useAppState } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 import type { HistoryItem, HistoryTotals } from '../types';
 
 function computeStats(items: HistoryItem[], totals?: HistoryTotals) {
@@ -43,35 +46,31 @@ function formatDate(raw: string): string {
 
 /** History page displaying past analyzed items/plans and three impact stat tiles. */
 export function History() {
+  const { showErrorToast } = useToast();
   const { sessionId } = useAppState();
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [totals, setTotals] = useState<HistoryTotals | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(true);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
+
+  const loadHistory = useCallback(async () => {
+    setIsLoading(true);
+    setErrorInfo(null);
+    try {
+      const res = await getHistory(sessionId);
+      setItems(res.items || []);
+      setTotals(res.totals);
+    } catch (err) {
+      setErrorInfo(toFriendlyError(err, 'Unable to load history.'));
+      showErrorToast(err, 'Unable to load history.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [sessionId, showErrorToast]);
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      setIsLoading(true);
-      setNotice(null);
-      try {
-        const res = await getHistory(sessionId);
-        if (!active) return;
-        setItems(res.items || []);
-        setTotals(res.totals);
-      } catch (err) {
-        if (!active) return;
-        const msg = err instanceof Error ? err.message : 'Unable to load history.';
-        setNotice(msg);
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [sessionId]);
+    void loadHistory();
+  }, [loadHistory]);
 
   const stats = computeStats(items, totals);
 
@@ -114,10 +113,13 @@ export function History() {
         </div>
       </section>
 
-      {notice && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          {notice}
-        </div>
+      {errorInfo && (
+        <ErrorState
+          title={errorInfo.title}
+          message={errorInfo.message}
+          kind={errorInfo.kind}
+          onRetry={() => void loadHistory()}
+        />
       )}
 
       {/* History list */}

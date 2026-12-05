@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getIdeas } from '../api';
+import { getIdeas, toFriendlyError } from '../api';
+import type { FriendlyErrorInfo } from '../api';
+import { ErrorState } from '../components/ErrorState';
 import { useAppState } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 
 const TOOL_OPTIONS = [
   { id: 'hammer', label: 'Hammer' },
@@ -38,10 +41,11 @@ const PREFERENCE_TAGS = [
 /** User constraints form: budget, tools, skill, time available, and style preferences. */
 export function Profile() {
   const navigate = useNavigate();
+  const { showErrorToast } = useToast();
   const { itemId, condition, hazard, profile, setProfile, setIdeasResult } = useAppState();
 
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
 
   const isBlocked = hazard?.level === 'block';
 
@@ -78,17 +82,18 @@ export function Profile() {
     setProfile({ ...profile, preferences: nextPreferences });
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
+  async function submitProfile() {
+    setErrorInfo(null);
 
     if (!itemId) {
-      setError('Please upload and analyse a photo first so we know what item you have.');
+      const msg = 'Please upload and analyse a photo first so we know what item you have.';
+      setErrorInfo({ kind: 'bad_request', title: 'No item uploaded', message: msg });
       return;
     }
 
     if (isBlocked) {
-      setError('This item was flagged as hazardous. Please upload a different item.');
+      const msg = 'This item was flagged as hazardous. Please upload a different item.';
+      setErrorInfo({ kind: 'bad_request', title: 'Hazardous item', message: msg });
       return;
     }
 
@@ -98,11 +103,16 @@ export function Profile() {
       setIdeasResult(response.ideas || [], response.rejected || response.rejected_ideas || []);
       navigate('/results');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch ideas.';
-      setError(message);
+      setErrorInfo(toFriendlyError(err, 'Failed to fetch ideas.'));
+      showErrorToast(err, 'Failed to fetch ideas.');
     } finally {
       setIsLoading(false);
     }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    void submitProfile();
   }
 
   return (
@@ -293,16 +303,18 @@ export function Profile() {
           </div>
         </section>
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
-          >
-            <p>{error}</p>
+        {errorInfo && (
+          <div className="space-y-2">
+            <ErrorState
+              title={errorInfo.title}
+              message={errorInfo.message}
+              kind={errorInfo.kind}
+              onRetry={itemId && !isBlocked ? () => void submitProfile() : undefined}
+            />
             {itemId && (
               <Link
                 to="/results"
-                className="mt-1.5 inline-block text-xs font-semibold text-red-800 underline"
+                className="inline-block text-xs font-semibold text-stone-700 underline hover:text-stone-900"
               >
                 Open Results page →
               </Link>
