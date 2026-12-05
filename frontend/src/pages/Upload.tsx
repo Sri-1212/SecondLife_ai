@@ -1,17 +1,29 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { analyze } from '../api';
+import { analyze, ApiError, toFriendlyError } from '../api';
+import type { FriendlyErrorInfo } from '../api';
 import { ConditionCard } from '../components/ConditionCard';
+import { ErrorState } from '../components/ErrorState';
 import { SafetyBanner } from '../components/SafetyBanner';
 import { useAppState } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+
+function isSupportedImageFile(file: File): boolean {
+  if (file.type) {
+    return ALLOWED_MIME_TYPES.has(file.type.toLowerCase());
+  }
+  return ALLOWED_EXTENSIONS.test(file.name);
+}
 
 /** Photo upload, camera capture, and AI condition inspection page. */
 export function Upload() {
   const navigate = useNavigate();
+  const { showErrorToast, showToast } = useToast();
   const {
     sessionId,
     selectedFile,
@@ -30,20 +42,40 @@ export function Upload() {
 
   const [isDragging, setIsDragging] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
+
+  function reportUploadError(err: ApiError) {
+    const friendly = toFriendlyError(err);
+    setErrorInfo(friendly);
+    showToast(friendly.message, 'error', friendly.title);
+  }
 
   function handleSelectFile(file: File | null | undefined) {
     if (!file) {
       return;
     }
 
-    if (file.type && !ALLOWED_MIME_TYPES.has(file.type.toLowerCase()) && !file.type.startsWith('image/')) {
-      setError('Please choose a valid JPEG, PNG, or WebP image.');
+    if (!isSupportedImageFile(file)) {
+      reportUploadError(
+        new ApiError(
+          'That file is not a supported photo. Please upload a JPEG, PNG, or WebP image.',
+          'invalid_image',
+        ),
+      );
+      return;
+    }
+
+    if (file.size === 0) {
+      reportUploadError(
+        new ApiError('That image file appears to be empty. Please choose another photo.', 'invalid_image'),
+      );
       return;
     }
 
     if (file.size > MAX_BYTES) {
-      setError('Image is larger than 8 MB. Please pick a smaller photo.');
+      reportUploadError(
+        new ApiError('Image is larger than 8 MB. Please pick a smaller photo.', 'invalid_image'),
+      );
       return;
     }
 
@@ -55,7 +87,7 @@ export function Upload() {
     setSelectedFile(file);
     setImagePreviewUrl(objectUrl);
     clearAnalysis();
-    setError(null);
+    setErrorInfo(null);
   }
 
   function onFileInputChange(event: ChangeEvent<HTMLInputElement>) {
@@ -86,23 +118,38 @@ export function Upload() {
     setSelectedFile(null);
     setImagePreviewUrl(null);
     clearAnalysis();
-    setError(null);
+    setErrorInfo(null);
+  }
+
+  function handlePreviewImageError() {
+    handleResetPhoto();
+    reportUploadError(
+      new ApiError(
+        'Could not open that file as an image. Please upload a valid JPEG, PNG, or WebP photo.',
+        'invalid_image',
+      ),
+    );
   }
 
   async function handleAnalyze() {
     if (!selectedFile) {
-      setError('Please select or capture a photo first.');
+      const info = toFriendlyError(
+        new ApiError('Please select or capture a photo first.', 'invalid_image'),
+      );
+      setErrorInfo(info);
+      showToast(info.message, 'error', info.title);
       return;
     }
 
     setIsAnalyzing(true);
-    setError(null);
+    setErrorInfo(null);
     try {
       const result = await analyze(selectedFile, sessionId);
       setAnalysisResult(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Something went wrong while analyzing the photo.';
-      setError(message);
+      const info = toFriendlyError(err, 'Something went wrong while analyzing the photo.');
+      setErrorInfo(info);
+      showErrorToast(err, 'Something went wrong while analyzing the photo.');
     } finally {
       setIsAnalyzing(false);
     }
@@ -127,7 +174,7 @@ export function Upload() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp"
           onChange={onFileInputChange}
           className="hidden"
           aria-label="Choose image file"
@@ -135,7 +182,7 @@ export function Upload() {
         <input
           ref={cameraInputRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp"
           capture="environment"
           onChange={onFileInputChange}
           className="hidden"
@@ -200,6 +247,7 @@ export function Upload() {
               <img
                 src={imagePreviewUrl}
                 alt="Selected item preview"
+                onError={handlePreviewImageError}
                 className="mx-auto max-h-80 w-full object-contain"
               />
             </div>
@@ -252,12 +300,18 @@ export function Upload() {
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
-          >
-            {error}
+        {errorInfo && (
+          <div className="mt-4">
+            <ErrorState
+              title={errorInfo.title}
+              message={errorInfo.message}
+              kind={errorInfo.kind}
+              onRetry={
+                selectedFile && errorInfo.kind !== 'invalid_image'
+                  ? () => void handleAnalyze()
+                  : undefined
+              }
+            />
           </div>
         )}
       </section>

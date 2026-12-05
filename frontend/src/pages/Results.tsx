@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getIdeas } from '../api';
+import { getIdeas, toFriendlyError } from '../api';
+import type { FriendlyErrorInfo } from '../api';
 import { ChatBox } from '../components/ChatBox';
+import { ErrorState } from '../components/ErrorState';
 import { IdeaCard } from '../components/IdeaCard';
 import { useAppState } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 import type { RankedIdea, RefineResponse } from '../types';
 
 function ResultsSkeleton() {
@@ -37,6 +40,7 @@ function ResultsSkeleton() {
 /** Results page showing the top-3 PFAR RankedIdeas and transparent rejected ideas list. */
 export function Results() {
   const navigate = useNavigate();
+  const { showErrorToast } = useToast();
   const {
     sessionId,
     itemId,
@@ -51,20 +55,25 @@ export function Results() {
   } = useAppState();
 
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
 
   async function handleRefreshIdeas() {
     if (!itemId) {
-      setError('Please upload and analyse a photo first.');
+      setErrorInfo({
+        kind: 'bad_request',
+        title: 'No item uploaded',
+        message: 'Please upload and analyse a photo first.',
+      });
       return;
     }
     setIsLoading(true);
-    setError(null);
+    setErrorInfo(null);
     try {
       const response = await getIdeas(itemId, profile);
       setIdeasResult(response.ideas || [], response.rejected || response.rejected_ideas || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load ideas.');
+      setErrorInfo(toFriendlyError(err, 'Failed to load ideas.'));
+      showErrorToast(err, 'Failed to load ideas.');
     } finally {
       setIsLoading(false);
     }
@@ -110,13 +119,16 @@ export function Results() {
         )}
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
-        >
-          {error}
-        </div>
+      {errorInfo && (
+        <ErrorState
+          title={errorInfo.title}
+          message={errorInfo.message}
+          kind={errorInfo.kind}
+          variant={rankedIdeas.length === 0 ? 'screen' : 'banner'}
+          onRetry={itemId ? () => void handleRefreshIdeas() : undefined}
+          backTo={rankedIdeas.length === 0 ? '/profile' : undefined}
+          backLabel="← Back to Profile"
+        />
       )}
 
       {itemId && (

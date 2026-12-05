@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { refine } from '../api';
+import { refine, toFriendlyError } from '../api';
+import type { FriendlyErrorInfo } from '../api';
+import { useToast } from '../context/ToastContext';
 import type { RefineResponse, UserProfile } from '../types';
+import { ErrorState } from './ErrorState';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -19,10 +22,11 @@ const QUICK_CHIPS = ['Cheaper', 'No drilling', 'Easier', 'For kids room'];
 
 /** Refinement chat box with quick chips that updates profile and re-ranks ideas in place. */
 export function ChatBox({ itemId, profile, sessionId, onRefined }: ChatBoxProps) {
+  const { showErrorToast } = useToast();
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
 
   async function sendMessage(rawText: string) {
     const trimmed = rawText.trim();
@@ -30,7 +34,7 @@ export function ChatBox({ itemId, profile, sessionId, onRefined }: ChatBoxProps)
       return;
     }
 
-    setError(null);
+    setErrorInfo(null);
     setMessages((prev) => [...prev, { role: 'user', text: trimmed }]);
     setInput('');
     setIsSending(true);
@@ -40,7 +44,8 @@ export function ChatBox({ itemId, profile, sessionId, onRefined }: ChatBoxProps)
       setMessages((prev) => [...prev, { role: 'assistant', text: response.reply }]);
       onRefined(response);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to refine ideas.');
+      setErrorInfo(toFriendlyError(err, 'Failed to refine ideas.'));
+      showErrorToast(err, 'Failed to refine ideas.');
     } finally {
       setIsSending(false);
     }
@@ -109,10 +114,14 @@ export function ChatBox({ itemId, profile, sessionId, onRefined }: ChatBoxProps)
         </div>
       )}
 
-      {error && (
-        <p role="alert" className="mt-3 text-xs font-medium text-red-700">
-          {error}
-        </p>
+      {errorInfo && (
+        <div className="mt-3">
+          <ErrorState
+            title={errorInfo.title}
+            message={errorInfo.message}
+            kind={errorInfo.kind}
+          />
+        </div>
       )}
 
       {/* Message input form */}
