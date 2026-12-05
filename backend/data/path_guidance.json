@@ -1,0 +1,209 @@
+{
+  "furniture": {
+    "accepting_org_types": ["shelter", "community centre", "hostel", "school"],
+    "donate_prep": [
+      "Wipe down all surfaces and remove dust or cobwebs.",
+      "Tighten any loose screws, bolts, or hinges so it is safe to use.",
+      "Remove personal stickers, labels, or stored items from drawers."
+    ],
+    "donate_not_if": [
+      "Structural joints are broken or legs wobble dangerously.",
+      "Wood shows active termite damage, severe rot, or mould."
+    ],
+    "recycle_stream": "dry waste",
+    "recycle_prep": [
+      "Separate metal brackets, hinges, or glass panels if they detach easily.",
+      "Flatten or break down large loose boards for easier transport.",
+      "Keep dry and bundle loose parts together."
+    ],
+    "sell_tips": [
+      "Take clear daylight photos from front, side, and close-ups of any wear.",
+      "Include approximate dimensions (length, width, height) in the description.",
+      "Mention any recent repairs or sturdy condition honestly."
+    ]
+  },
+  "glassware": {
+    "accepting_org_types": ["community kitchen", "shelter", "community centre"],
+    "donate_prep": [
+      "Wash thoroughly with soap and warm water and dry completely.",
+      "Remove sticky price or food labels and adhesive residue.",
+      "Wrap each piece in newspaper or old cloth to prevent chipping."
+    ],
+    "donate_not_if": [
+      "Edges or rims have sharp chips or hairline cracks.",
+      "Glass is cloudy from chemical etching or was used for toxic chemicals."
+    ],
+    "recycle_stream": "glass",
+    "recycle_prep": [
+      "Rinse out food or liquid residue and let dry.",
+      "Remove metal lids or plastic caps and sort them separately.",
+      "Pack safely in a sturdy box so shards do not injure handlers."
+    ],
+    "sell_tips": [
+      "Group matching jars, tumblers, or bowls together as a set.",
+      "Photograph against a plain dark or neutral background to show clarity.",
+      "Note capacity or volume and confirm there are no chips."
+    ]
+  },
+  "textile": {
+    "accepting_org_types": ["shelter", "anganwadi", "orphanage", "community centre"],
+    "donate_prep": [
+      "Wash and sun-dry the fabric or garments before packing.",
+      "Check pockets and remove any loose pins, coins, or tags.",
+      "Fold neatly and pack in a clean, dry bag."
+    ],
+    "donate_not_if": [
+      "Fabric has mould, damp odour, or permanent oil/chemical stains.",
+      "Garments are heavily torn or missing essential fasteners."
+    ],
+    "recycle_stream": "textile",
+    "recycle_prep": [
+      "Ensure textiles are completely dry and free of wet food waste.",
+      "Separate heavy hardware like large metal buckles if possible.",
+      "Tie or bag scraps together so they stay clean during pickup."
+    ],
+    "sell_tips": [
+      "Mention fabric type (cotton, denim, wool) and approximate size.",
+      "Photograph in natural light to show true colour and texture.",
+      "Note if the item is freshly washed and ready to use."
+    ]
+  },
+  "electronics": {
+    "accepting_org_types": ["school", "community library", "youth club", "training centre"],
+    "donate_prep": [
+      "Back up your files and factory-reset or wipe all personal data.",
+      "Clean dust from vents, ports, and exterior surfaces with a dry cloth.",
+      "Bundle matching power adapters, cables, and manuals together."
+    ],
+    "donate_not_if": [
+      "The battery is swollen, leaking, or overheating.",
+      "Power cords are frayed, exposed, or the device sparks."
+    ],
+    "recycle_stream": "e-waste",
+    "recycle_prep": [
+      "Wipe personal data from storage if the device still powers on safely.",
+      "Do not open sealed batteries or CRT/capacitor housings.",
+      "Keep intact in a dry bag or box for an authorised e-waste drop-off."
+    ],
+    "sell_tips": [
+      "State the exact model name, age, and whether it powers on cleanly.",
+      "List included accessories such as charger, cable, or remote.",
+      "Show a photo of the device powered on or working if safe."
+    ]
+  },
+  "plastic": {
+    "accepting_org_types": ["school", "anganwadi", "community garden", "community centre"],
+    "donate_prep": [
+      "Wash thoroughly with mild detergent and dry completely.",
+      "Check that lids or clasps still snap shut properly.",
+      "Remove old food or marker labels where possible."
+    ],
+    "donate_not_if": [
+      "Plastic is brittle, cracked, or warped from heat.",
+      "Container previously held pesticides, paint thinner, or harsh chemicals."
+    ],
+    "recycle_stream": "dry waste",
+    "recycle_prep": [
+      "Rinse clean and dry to avoid contaminating other dry recyclables.",
+      "Crush bottles or stack containers to save space.",
+      "Keep caps on or sort by resin type if your local collector requests it."
+    ],
+    "sell_tips": [
+      "Bundle matching storage tubs, crates, or organizers together.",
+      "State whether the plastic is food-grade or heavy-duty.",
+      "Highlight clean, crack-free condition in the listing title."
+    ]
+  },
+  "metal": {
+    "accepting_org_types": ["community kitchen", "shelter", "school", "workshop"],
+    "donate_prep": [
+      "Scrub off surface grease, dust, or loose rust spots.",
+      "Dry completely to prevent new rust during storage.",
+      "Check that handles, lids, or hinges are firmly attached."
+    ],
+    "donate_not_if": [
+      "Metal has deep structural rust flaking or sharp jagged edges.",
+      "Container is a pressurised aerosol or gas canister."
+    ],
+    "recycle_stream": "metal scrap",
+    "recycle_prep": [
+      "Empty and rinse out any remaining contents and let dry.",
+      "Separate non-metal handles or plastic lids if they come off easily.",
+      "Group similar metals (steel, aluminium, iron) together for weighing."
+    ],
+    "sell_tips": [
+      "Specify the metal type (stainless steel, aluminium, cast iron) and weight/size.",
+      "Show clear photos of the interior and base.",
+      "Mention if lids or matching accessories are included."
+    ]
+  },
+  "wood": {
+    "accepting_org_types": ["school", "community garden", "community centre", "workshop"],
+    "donate_prep": [
+      "Brush off sawdust, dirt, and cobwebs with a dry brush.",
+      "Hammer in or remove any protruding rusty nails for safe handling.",
+      "Lightly sand rough splinters along edges."
+    ],
+    "donate_not_if": [
+      "Wood shows active termite tunnels, soft rot, or heavy mould.",
+      "Item has peeling lead-based paint or toxic chemical treatment."
+    ],
+    "recycle_stream": "dry waste",
+    "recycle_prep": [
+      "Remove protruding nails, screws, or metal straps where safe.",
+      "Keep untreated wood separate from painted or laminated boards.",
+      "Keep dry and stack flat for pickup."
+    ],
+    "sell_tips": [
+      "Share wood type if known (pine, teak, plywood) and exact dimensions.",
+      "Photograph grain, joints, and any defects honestly.",
+      "Note suitability for shelving, planters, or craft projects."
+    ]
+  },
+  "paper": {
+    "accepting_org_types": ["school", "community library", "anganwadi", "learning centre"],
+    "donate_prep": [
+      "Check that pages or notebooks are clean, dry, and legible.",
+      "Erase or remove personal contact details from covers.",
+      "Stack flat and tie neatly with twine or pack in a dry box."
+    ],
+    "donate_not_if": [
+      "Paper is damp, mildewed, or stained with oil or food.",
+      "Pages are heavily torn or missing key sections."
+    ],
+    "recycle_stream": "paper",
+    "recycle_prep": [
+      "Keep paper and cardboard completely clean and dry.",
+      "Flatten cardboard boxes and remove plastic packing tape if easy.",
+      "Separate spiral metal bindings or plastic covers before bundling."
+    ],
+    "sell_tips": [
+      "Bundle textbooks, stationery, or clean boxes by subject or size.",
+      "Mention edition/year for books or dimensions for storage cartons.",
+      "Note that all items are dry and odour-free."
+    ]
+  },
+  "other": {
+    "accepting_org_types": ["community centre", "school", "shelter", "hobby club"],
+    "donate_prep": [
+      "Clean dust or surface dirt using a dry or slightly damp cloth.",
+      "Gather any matching parts, stands, or covers in one bag.",
+      "Check that there are no exposed sharp edges or loose hazards."
+    ],
+    "donate_not_if": [
+      "The item is broken beyond safe everyday use.",
+      "It contains unlabelled chemicals, batteries, or sharp broken parts."
+    ],
+    "recycle_stream": "dry waste",
+    "recycle_prep": [
+      "Empty and clean the item so it is dry and odour-free.",
+      "Separate easily detachable plastic, metal, or paper parts.",
+      "Check local municipal dry-waste rules before drop-off."
+    ],
+    "sell_tips": [
+      "Describe what the item is used for and its approximate size.",
+      "Upload well-lit photos from at least two angles.",
+      "Set a fair local pickup price and note any minor wear."
+    ]
+  }
+}

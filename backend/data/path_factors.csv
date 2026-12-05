@@ -1,0 +1,10 @@
+category,donate_factor,recycle_factor,resale_low_inr,resale_high_inr
+furniture,0.85,0.45,400,2500
+glassware,0.55,0.85,80,350
+textile,0.80,0.65,100,500
+electronics,0.60,0.90,300,1800
+plastic,0.40,0.75,40,200
+metal,0.50,0.95,120,600
+wood,0.65,0.55,150,800
+paper,0.45,0.85,20,120
+other,0.50,0.60,50,300

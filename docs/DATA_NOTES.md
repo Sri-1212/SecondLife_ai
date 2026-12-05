@@ -13,3 +13,9 @@
 ## 3. `backend/data/object_mass.csv`
 - Contains typical household item masses (`typical_mass_kg`) used when estimating avoided virgin material mass from a single 2D photo.
 - Actual object weights vary by size and wall thickness; document measurement assumptions in the final evaluation section.
+
+## 4. Phase 2 Path Data (`path_factors.csv`, `scrap_rates.csv`, `path_guidance.json`)
+- **`backend/data/path_factors.csv`**: Indicative category suitability factors (`donate_factor`, `recycle_factor`) and good-condition Indian second-hand resale price bands (`resale_low_inr`, `resale_high_inr`) across all 9 perception categories.
+- **`backend/data/scrap_rates.csv`**: Indicative local scrap (*kabadiwala*) rate ranges (`inr_per_kg_lo`, `inr_per_kg_hi`) across 12 material types.
+- **`backend/data/path_guidance.json`**: Generic accepting organisation types, preparation checklists, exclusion rules, recycle streams, and selling tips (without real organisation names, phone numbers, or websites).
+- **Verification Requirement**: All values in these files are indicative baselines only and must be verified by the team against a local scrap dealer, a public second-hand marketplace price check (e.g., OLX / local shop), and recorded with the verification date and source before final submission.

@@ -1,0 +1,13 @@
+material,inr_per_kg_lo,inr_per_kg_hi
+wood,4,10
+glass,2,6
+plastic_pet,12,25
+plastic_hdpe,18,35
+steel,30,50
+aluminium,95,140
+copper,450,650
+cotton_textile,8,20
+paper_cardboard,10,18
+ceramic,1,4
+rubber,10,22
+iron,24,38

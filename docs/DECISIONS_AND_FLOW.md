@@ -361,3 +361,70 @@ $$w_j \leftarrow \frac{w_j \cdot \exp(\eta \cdot (r - \bar{r}) \cdot f_j)}{Z}, \
    We pass strict Pydantic v2 schemas (`ConditionReport`, `Idea`, `Plan`) via `google-genai` structured output and validate every response before passing it downstream. Failed or malformed outputs are caught early rather than silently corrupting the pipeline.
 10. **How does feedback learning update user preferences safely?**
     It multiplies each weight by $\exp(\eta (r - \bar{r}) f_j)$ with a small learning rate $\eta = 0.1$ and normalizes by $Z$. Because of the exponential update and normalization, weights always stay positive and sum to 1.0.
+
+---
+
+## 11. Phase 2: Four Paths and Partner Portal
+
+### Overview
+Phase 2 extends SecondLife AI from a DIY-only tool into a **Four Paths** circular-economy advisor (`make`, `donate`, `sell`, `recycle`) with a **Partner Portal**:
+1. After uploading and inspecting an object, the **Circular Path Advisor (CPA)** scores all four paths (`make`, `donate`, `sell`, `recycle`) based on item condition, category factors, hazard status, and the user's chosen goal (`balanced`, `money`, `help`, `eco`, `creative`).
+2. Citizens can still follow the existing **Make** path (PFAR top-3 + plan), or publish a **Donate**, **Sell**, or **Recycle** listing.
+3. Verified demo partners (**NGOs** for `donate`, **recyclers** for `recycle`, and **buyers/refurbishers** for `sell`) browse open listings in their matching city and send offers. The citizen can accept one offer (revealing the partner's `contact_note`), reject others, and mark the listing `completed` to update their impact totals.
+
+### Circular Path Advisor (CPA) Scoring
+- **Condition labels**: `good` (`damage_score < 0.3`), `fair` (`damage_score < 0.6`), and `poor` (`damage_score >= 0.6`).
+- **Four path scores in $[0, 1]$**:
+  - `make`: Uses `s_make` (best stored PFAR score for the item, defaulting to `0.5` if ideas have not been generated yet).
+  - `donate`, `sell`, `recycle`: Computed deterministically in `paths.py` from category factors (`path_factors.csv`), scrap material rates (`scrap_rates.csv`), item `damage_score`, goal multipliers (`balanced`, `money`, `help`, `eco`, `creative`), and `tools/co2.py` emission factors.
+- **Hazard safety gate**: If `hazard_level == "block"` (e.g., swollen lithium battery, asbestos, lead paint), `safe_mode` is `true` — `make`, `donate`, and `sell` are blocked/excluded and **only `recycle`** is returned alongside hazard disposal guidance.
+- **Price & scrap bands**: Estimated resale (`sell_price_band`) and scrap (`recycle_value_band`) ranges are computed deterministically from CSV lookup tables and rounded cleanly (no LLM price guessing).
+
+### New Database Tables & Columns
+1. **`users`**: Stores citizen and partner accounts (`id`, `email`, `password_hash`, `role` in `citizen | partner`, `org_name`, `org_type` in `ngo | recycler | buyer`, `city`, `verified` flag, `created_at`).
+2. **`listings`**: Stores published item listings (`id`, `user_id`, `item_id`, `path` in `donate | sell | recycle`, `title`, `description`, `city`, `price_expected_inr`, `co2e_saved_kg`, `status` in `open | claimed | completed | cancelled`, `created_at`).
+3. **`offers`**: Stores partner offers on listings (`id`, `listing_id`, `partner_id`, `message`, `offer_price_inr`, `contact_note`, `status` in `pending | accepted | rejected`, `created_at`).
+4. **Column additions**: Nullable `user_id` on `items` to link uploaded items to logged-in citizens.
+
+### New API Endpoints
+| Method & Endpoint | Purpose |
+| :--- | :--- |
+| `POST /api/auth/register` | Register a `citizen` or `partner` (`verified=0` initially for partners; hashes password with PBKDF2-HMAC). |
+| `POST /api/auth/login` | Authenticate user and return JWT bearer token. |
+| `GET /api/auth/me` | Return current user profile (never includes `password_hash`). |
+| `POST /api/paths/advise` | Return CPA scores, price/scrap bands, CO2e savings, and `why` reasons for all 4 paths (or `recycle` only on `block`). |
+| `POST /api/listings` | Citizen creates a `donate`, `sell`, or `recycle` listing (refuses `donate`/`sell` with `400` if hazard is `block`). |
+| `GET /api/listings/mine` | Citizen views their own listings. |
+| `GET /api/listings` | Verified partner views open listings matching their `org_type` and `city` (privacy-stripped: no `user_id`, `email`, or name). |
+| `GET /api/listings/{id}` | Fetch listing details. |
+| `POST /api/listings/{id}/offers` | Verified partner sends one pending offer (`409` on duplicate). |
+| `GET /api/listings/{id}/offers` | Listing owner views offers (`contact_note` is `null` until accepted). |
+| `POST /api/offers/{id}/accept` | Owner accepts one offer, auto-rejects others, sets listing to `claimed`, and reveals `contact_note`. |
+| `POST /api/offers/{id}/reject` | Owner rejects a pending offer. |
+| `POST /api/listings/{id}/complete` | Owner marks a `claimed` listing as `completed`. |
+| `GET /api/offers/mine` | Partner views their submitted offers and statuses. |
+| `GET /api/impact` | Returns `{plans_made, donated, sold, recycled, co2e_saved_kg_total, inr_value_total}`. |
+
+### New Files (Phase 2)
+- **Backend modules & routers**: `backend/app/auth.py`, `backend/app/paths.py`, `backend/app/agents/path_writer.py`, `backend/app/routers/auth.py`, `backend/app/routers/listings.py`, `backend/app/routers/paths.py`, `backend/app/routers/impact.py`.
+- **Backend data & scripts**: `backend/data/path_factors.csv`, `backend/data/scrap_rates.csv`, `backend/data/path_guidance.json`, `backend/scripts/check_path_data.py`, `backend/scripts/seed_partners.py`, `backend/scripts/verify_partner.py`.
+- **Frontend**: `frontend/src/context/AuthContext.tsx`, `frontend/src/mock/`, and pages for `/login`, `/register`, `/paths`, `/paths/donate`, `/paths/sell`, `/paths/recycle`, `/my-listings`, `/partner`, and `/impact`.
+
+### 8 Phase 2 Viva Questions & 2-Line Answers
+
+1. **Why does SecondLife AI offer four paths instead of only DIY upcycling?**
+   Not every user has the time, tools, or interest to build something new, and some items are better suited for direct reuse, donation, resale, or safe recycling. Supporting all four paths (`make`, `donate`, `sell`, `recycle`) keeps more items in circular use.
+2. **How does the Circular Path Advisor (CPA) score the four paths?**
+   CPA combines item condition (`damage_score`), category suitability factors (`path_factors.csv`), scrap rates (`scrap_rates.csv`), the best PFAR score (`s_make`), and the user's goal multiplier (`balanced`, `money`, `help`, `eco`, `creative`). All numbers come from deterministic formulas and CSV tables rather than LLM guesses.
+3. **Why are hazardous items restricted to the `recycle` path only?**
+   Items flagged as `block` by `hazard.py` (such as swollen lithium batteries or lead-painted wood) pose health, fire, or toxic risks if repaired, donated, or resold. Blocking `make`, `donate`, and `sell` ensures the system only directs users to safe, specialized recycling streams.
+4. **How do roles and privacy protections work between citizens and partners?**
+   Citizens and partners authenticate via JWT with role-checked endpoints (`citizen` vs. verified `partner`). Partner listing feeds strip citizen `user_id`, `email`, and name, show `city` only, and hide a partner's `contact_note` from the citizen until an offer is accepted.
+5. **Why are there no online payments in Phase 2?**
+   Handling real money introduces payment gateway compliance, escrow, and fraud risks that are out of scope for a mini-project demo. Instead, citizens and buyers agree on an indicative INR price and coordinate offline only after an offer is accepted.
+6. **How are partner organisations verified?**
+   New partner registrations start unverified (`verified = 0`) and receive a `403` if they attempt to browse listings or send offers. An administrator verifies demo accounts using `backend/scripts/verify_partner.py <email>` (or `seed_partners.py` for demo seeding).
+7. **What are the main limitations of Phase 2?**
+   Partner accounts are demo accounts rather than real vetted NGOs or recyclers, resale and scrap rates are indicative local estimates, and verification is manual. There is also no live map matching or in-app real-time chat.
+8. **What is the future work for Phase 2?**
+   Future versions can add document-based KYC onboarding for real NGOs and recyclers, geolocation radius matching, live scrap/resale market feeds, and optional UPI/escrow integration.
