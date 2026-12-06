@@ -1,22 +1,54 @@
+import {
+  mockAcceptOffer,
+  mockAdvisePaths,
+  mockCompleteListing,
+  mockCreateListing,
+  mockCreateOffer,
+  mockGetImpact,
+  mockListingOffers,
+  mockLogin,
+  mockMe,
+  mockMyListings,
+  mockMyOffers,
+  mockPartnerListings,
+  mockRegister,
+  mockRejectOffer,
+} from './mock';
 import type {
   AnalyzeResponse,
+  AuthResponse,
+  CreateListingPayload,
+  CreateOfferPayload,
   FeedbackResponse,
   HistoryResponse,
   IdeasResponse,
+  ImpactSummary,
+  Listing,
+  LoginPayload,
+  Offer,
+  PathAdvice,
+  PathGoal,
   Plan,
   RefineResponse,
+  RegisterPayload,
+  User,
   UserProfile,
 } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const SESSION_STORAGE_KEY = 'secondlife_session_id';
+const AUTH_TOKEN_STORAGE_KEY = 'secondlife_auth_token';
 
 let memorySessionId: string | null = null;
+let memoryAuthToken: string | null = null;
 
 export type ApiErrorKind =
   | 'network'
   | 'rate_limit'
   | 'invalid_image'
+  | 'unauthorized'
+  | 'forbidden'
   | 'not_found'
   | 'server'
   | 'bad_request'
@@ -47,8 +79,40 @@ const NETWORK_ERROR_MESSAGE =
 const INVALID_IMAGE_MESSAGE =
   'That file is not a valid photo. Please upload a JPEG, PNG, or WebP image.';
 
+/** Read the saved JWT auth token from localStorage (safe in private mode). */
+export function getAuthToken(): string | null {
+  try {
+    const stored = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (stored && stored.trim()) {
+      memoryAuthToken = stored.trim();
+      return memoryAuthToken;
+    }
+    return null;
+  } catch {
+    return memoryAuthToken;
+  }
+}
+
+/** Persist or clear the JWT auth token in localStorage (safe in private mode). */
+export function setAuthToken(token: string | null): void {
+  const clean = token && token.trim() ? token.trim() : null;
+  memoryAuthToken = clean;
+  try {
+    if (clean) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, clean);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Fall back to in-memory token only
+  }
+}
+
 /** Convert any thrown value into a consistent title, category, and readable message. */
-export function toFriendlyError(err: unknown, fallback = 'Something went wrong. Please try again.'): FriendlyErrorInfo {
+export function toFriendlyError(
+  err: unknown,
+  fallback = 'Something went wrong. Please try again.',
+): FriendlyErrorInfo {
   if (err instanceof ApiError) {
     switch (err.kind) {
       case 'network':
@@ -57,6 +121,10 @@ export function toFriendlyError(err: unknown, fallback = 'Something went wrong. 
         return { kind: 'rate_limit', title: 'AI is busy', message: err.message };
       case 'invalid_image':
         return { kind: 'invalid_image', title: 'Unsupported file', message: err.message };
+      case 'unauthorized':
+        return { kind: 'unauthorized', title: 'Sign in required', message: err.message };
+      case 'forbidden':
+        return { kind: 'forbidden', title: 'Access restricted', message: err.message };
       case 'not_found':
         return { kind: 'not_found', title: 'Not found', message: err.message };
       case 'server':
@@ -150,6 +218,22 @@ function buildApiError(payload: unknown, status: number, statusText: string, pat
     return new ApiError(RATE_LIMIT_MESSAGE, 'rate_limit', status);
   }
 
+  if (status === 401) {
+    return new ApiError(
+      rawMessage || 'Your session has expired. Please sign in again.',
+      'unauthorized',
+      status,
+    );
+  }
+
+  if (status === 403) {
+    return new ApiError(
+      rawMessage || 'You do not have permission to perform this action.',
+      'forbidden',
+      status,
+    );
+  }
+
   // Non-image or corrupted image rejection
   if (
     status === 415 ||
@@ -191,9 +275,18 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(NETWORK_ERROR_MESSAGE, 'network');
   }
 
+  const headers = new Headers(init?.headers);
+  const token = getAuthToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, init);
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers,
+    });
   } catch {
     throw new ApiError(NETWORK_ERROR_MESSAGE, 'network');
   }
@@ -218,6 +311,21 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   return payload as T;
+}
+
+function unwrapList<T>(payload: unknown, keys: string[]): T[] {
+  if (Array.isArray(payload)) {
+    return payload as T[];
+  }
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>;
+    for (const key of keys) {
+      if (Array.isArray(record[key])) {
+        return record[key] as T[];
+      }
+    }
+  }
+  return [];
 }
 
 /** Upload an object photo for condition inspection and hazard screening. */
@@ -309,4 +417,164 @@ export async function sendFeedback(
 export async function getHistory(sessionId: string): Promise<HistoryResponse> {
   const query = new URLSearchParams({ session_id: sessionId });
   return requestJson<HistoryResponse>(`/api/history?${query.toString()}`);
+}
+
+/* ---------------- Phase 2 API Functions ---------------- */
+
+/** Register a citizen or partner account. */
+export async function register(payload: RegisterPayload): Promise<AuthResponse> {
+  if (USE_MOCK) {
+    return mockRegister(payload);
+  }
+  return requestJson<AuthResponse>('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Log in with email and password to receive a JWT and user object. */
+export async function login(payload: LoginPayload): Promise<AuthResponse> {
+  if (USE_MOCK) {
+    return mockLogin(payload);
+  }
+  return requestJson<AuthResponse>('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Fetch the currently authenticated user profile from /api/auth/me. */
+export async function me(): Promise<User> {
+  if (USE_MOCK) {
+    return mockMe(getAuthToken());
+  }
+  return requestJson<User>('/api/auth/me');
+}
+
+/** Run the Circular Path Advisor (Make, Donate, Sell, Recycle) for an item. */
+export async function advisePaths(
+  itemId: string,
+  goal: PathGoal,
+  city?: string,
+): Promise<PathAdvice> {
+  if (USE_MOCK) {
+    return mockAdvisePaths(itemId, goal, city);
+  }
+  return requestJson<PathAdvice>('/api/paths/advise', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      item_id: itemId,
+      goal,
+      city,
+    }),
+  });
+}
+
+/** Publish a donate, sell, or recycle listing as a logged-in citizen. */
+export async function createListing(payload: CreateListingPayload): Promise<Listing> {
+  if (USE_MOCK) {
+    return mockCreateListing(payload);
+  }
+  return requestJson<Listing>('/api/listings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** List the current citizen's published listings with offer counts. */
+export async function myListings(): Promise<Listing[]> {
+  if (USE_MOCK) {
+    return mockMyListings();
+  }
+  const data = await requestJson<unknown>('/api/listings/mine');
+  return unwrapList<Listing>(data, ['listings', 'items']);
+}
+
+/** List open listings matching the verified partner's type and city. */
+export async function partnerListings(city?: string): Promise<Listing[]> {
+  if (USE_MOCK) {
+    return mockPartnerListings(city);
+  }
+  const query = city && city.trim() ? `?${new URLSearchParams({ city: city.trim() }).toString()}` : '';
+  const data = await requestJson<unknown>(`/api/listings${query}`);
+  return unwrapList<Listing>(data, ['listings', 'items']);
+}
+
+/** Send an offer or pickup claim on an open listing as a verified partner. */
+export async function createOffer(
+  listingId: string,
+  payload: CreateOfferPayload,
+): Promise<Offer> {
+  if (USE_MOCK) {
+    return mockCreateOffer(listingId, payload);
+  }
+  return requestJson<Offer>(`/api/listings/${encodeURIComponent(listingId)}/offers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Fetch offers received for a citizen's listing. */
+export async function listingOffers(listingId: string): Promise<Offer[]> {
+  if (USE_MOCK) {
+    return mockListingOffers(listingId);
+  }
+  const data = await requestJson<unknown>(
+    `/api/listings/${encodeURIComponent(listingId)}/offers`,
+  );
+  return unwrapList<Offer>(data, ['offers', 'items']);
+}
+
+/** Accept a partner offer on a listing (rejects other pending offers). */
+export async function acceptOffer(offerId: string): Promise<Offer> {
+  if (USE_MOCK) {
+    return mockAcceptOffer(offerId);
+  }
+  return requestJson<Offer>(`/api/offers/${encodeURIComponent(offerId)}/accept`, {
+    method: 'POST',
+  });
+}
+
+/** Reject a partner offer on a listing. */
+export async function rejectOffer(offerId: string): Promise<Offer> {
+  if (USE_MOCK) {
+    return mockRejectOffer(offerId);
+  }
+  return requestJson<Offer>(`/api/offers/${encodeURIComponent(offerId)}/reject`, {
+    method: 'POST',
+  });
+}
+
+/** Mark a claimed listing as completed by the citizen owner. */
+export async function completeListing(listingId: string): Promise<Listing> {
+  if (USE_MOCK) {
+    return mockCompleteListing(listingId);
+  }
+  return requestJson<Listing>(`/api/listings/${encodeURIComponent(listingId)}/complete`, {
+    method: 'POST',
+  });
+}
+
+/** List offers sent by the authenticated partner. */
+export async function myOffers(): Promise<Offer[]> {
+  if (USE_MOCK) {
+    return mockMyOffers();
+  }
+  const data = await requestJson<unknown>('/api/offers/mine');
+  return unwrapList<Offer>(data, ['offers', 'items']);
+}
+
+/** Fetch cumulative personal/session impact counters. */
+export async function getImpact(sessionId?: string): Promise<ImpactSummary> {
+  if (USE_MOCK) {
+    return mockGetImpact();
+  }
+  const sid = sessionId || getSessionId();
+  const query = new URLSearchParams({ session_id: sid });
+  return requestJson<ImpactSummary>(`/api/impact?${query.toString()}`);
 }
