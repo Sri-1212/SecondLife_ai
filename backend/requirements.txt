@@ -8,5 +8,6 @@ python-dotenv
 rank-bm25
 numpy
 pillow
+PyJWT
 pytest
 httpx

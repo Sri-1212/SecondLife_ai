@@ -4,7 +4,7 @@ import io
 from pathlib import Path
 import uuid
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
@@ -12,6 +12,7 @@ from app import pfar, pipeline
 from app.agents.hazard import check_condition
 from app.agents.perception import analyze_image
 from app.agents.planner import make_plan
+from app.auth import get_optional_user
 from app.config import settings
 from app.db import (
     get_history,
@@ -95,6 +96,7 @@ def llm_test() -> dict[str, str | bool]:
 def analyze_upload(
     image: UploadFile = File(...),
     session_id: str | None = Form(default=None),
+    current_user: dict | None = Depends(get_optional_user),
 ) -> dict:
     """Validate and resize an uploaded image, run perception, and persist to SQLite."""
     if image.content_type and image.content_type.lower() not in ALLOWED_CONTENT_TYPES:
@@ -122,12 +124,14 @@ def analyze_upload(
 
     hazard = check_condition(condition)
 
+    user_id = current_user["id"] if isinstance(current_user, dict) else None
     insert_item(
         item_id=item_id,
         session_id=resolved_session_id,
         image_path=f"uploads/{file_name}",
         condition_json=condition.model_dump_json(),
         hazard_json=hazard.model_dump_json(),
+        user_id=user_id,
     )
 
     response: dict = {
@@ -262,9 +266,14 @@ def submit_feedback(req: FeedbackRequest) -> dict:
 
 
 @router.get("/history")
-def read_history(session_id: str | None = None, limit: int = 50) -> dict:
-    """Return analyzed items and cumulative plan impact totals for a session."""
-    return get_history(session_id=session_id, limit=limit)
+def read_history(
+    session_id: str | None = None,
+    limit: int = 50,
+    current_user: dict | None = Depends(get_optional_user),
+) -> dict:
+    """Return analyzed items, plan totals, and (when logged in) listings."""
+    user_id = current_user["id"] if isinstance(current_user, dict) else None
+    return get_history(session_id=session_id, limit=limit, user_id=user_id)
 
 
 @router.get("/metrics")

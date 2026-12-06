@@ -25,6 +25,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS items (
                 id TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL,
+                user_id TEXT,
                 image_path TEXT NOT NULL,
                 condition_json TEXT NOT NULL,
                 hazard_json TEXT NOT NULL DEFAULT '{}',
@@ -80,9 +81,59 @@ def init_db() -> None:
                 ok INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('citizen', 'partner')),
+                org_name TEXT,
+                org_type TEXT CHECK(org_type IN ('ngo', 'recycler', 'buyer') OR org_type IS NULL),
+                city TEXT NOT NULL DEFAULT '',
+                verified INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS listings (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                path TEXT NOT NULL CHECK(path IN ('donate', 'sell', 'recycle')),
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                city TEXT NOT NULL,
+                price_expected_inr REAL,
+                co2e_saved_kg REAL NOT NULL DEFAULT 0.0,
+                status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'claimed', 'completed', 'cancelled')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS offers (
+                id TEXT PRIMARY KEY,
+                listing_id TEXT NOT NULL,
+                partner_id TEXT NOT NULL,
+                message TEXT NOT NULL DEFAULT '',
+                offer_price_inr REAL,
+                contact_note TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
         # Add columns cleanly if upgrading an existing local secondlife.db.
+        item_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(items)").fetchall()
+        }
+        if "user_id" not in item_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN user_id TEXT")
+
+        listing_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()
+        }
+        if "co2e_saved_kg" not in listing_cols:
+            conn.execute(
+                "ALTER TABLE listings ADD COLUMN co2e_saved_kg REAL DEFAULT 0.0"
+            )
         idea_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(ideas)").fetchall()
         }
@@ -122,16 +173,332 @@ def insert_item(
     image_path: str,
     condition_json: str,
     hazard_json: str = "{}",
+    user_id: str | None = None,
 ) -> None:
     """Insert an analyzed object record into the items table."""
     with get_connection() as conn:
         conn.execute(
             """
-            INSERT INTO items (id, session_id, image_path, condition_json, hazard_json)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO items (id, session_id, user_id, image_path, condition_json, hazard_json)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (item_id, session_id, image_path, condition_json, hazard_json),
+            (item_id, session_id, user_id, image_path, condition_json, hazard_json),
         )
+
+
+def create_user(
+    email: str,
+    password_hash: str,
+    role: str,
+    city: str = "",
+    org_name: str | None = None,
+    org_type: str | None = None,
+    verified: int | bool = 0,
+    user_id: str | None = None,
+) -> dict:
+    """Insert a citizen or partner user row and return the created record."""
+    uid = user_id or str(uuid.uuid4())
+    normalized_email = email.strip().lower()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, password_hash, role, org_name, org_type, city, verified)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                uid,
+                normalized_email,
+                password_hash,
+                role,
+                org_name.strip() if isinstance(org_name, str) and org_name.strip() else None,
+                org_type,
+                city.strip(),
+                1 if verified else 0,
+            ),
+        )
+    created = get_user(uid)
+    assert created is not None
+    return created
+
+
+def get_user_by_email(email: str) -> dict | None:
+    """Fetch a user row by normalized email, or return None if not found."""
+    normalized_email = email.strip().lower()
+    if not normalized_email:
+        return None
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE LOWER(email) = ?",
+            (normalized_email,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_user(user_id: str) -> dict | None:
+    """Fetch a user row by ID, or return None if not found."""
+    if not user_id or not user_id.strip():
+        return None
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id.strip(),)).fetchone()
+    return dict(row) if row is not None else None
+
+
+def set_user_verified(email: str, verified: bool = True) -> dict | None:
+    """Update a user's verified flag by email and return the updated record."""
+    normalized_email = email.strip().lower()
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET verified = ? WHERE LOWER(email) = ?",
+            (1 if verified else 0, normalized_email),
+        )
+    return get_user_by_email(normalized_email)
+
+
+def attach_item_user(item_id: str, user_id: str) -> None:
+    """Attach an unowned item record to a citizen user_id."""
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE items SET user_id = ? WHERE id = ? AND (user_id IS NULL OR user_id = '')",
+            (user_id, item_id),
+        )
+
+
+def create_listing(
+    user_id: str,
+    item_id: str,
+    path: str,
+    title: str,
+    description: str,
+    city: str,
+    price_expected_inr: float | None = None,
+    co2e_saved_kg: float = 0.0,
+) -> dict:
+    """Insert a new donate/sell/recycle listing and return the stored row."""
+    listing_id = str(uuid.uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO listings (
+                id, user_id, item_id, path, title, description,
+                city, price_expected_inr, co2e_saved_kg, status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
+            """,
+            (
+                listing_id,
+                user_id,
+                item_id,
+                path,
+                title,
+                description,
+                city,
+                price_expected_inr,
+                float(co2e_saved_kg),
+            ),
+        )
+    created = get_listing(listing_id)
+    assert created is not None
+    return created
+
+
+def get_listing(listing_id: str) -> dict | None:
+    """Fetch a single listing joined with its item condition_json and offers_count."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                l.*,
+                i.condition_json AS condition_json,
+                (SELECT COUNT(*) FROM offers o WHERE o.listing_id = l.id) AS offers_count
+            FROM listings l
+            LEFT JOIN items i ON l.item_id = i.id
+            WHERE l.id = ?
+            """,
+            (listing_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_listings_by_user(user_id: str) -> list[dict]:
+    """Fetch all listings owned by a citizen, newest first, with offers_count."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                l.*,
+                i.condition_json AS condition_json,
+                (SELECT COUNT(*) FROM offers o WHERE o.listing_id = l.id) AS offers_count
+            FROM listings l
+            LEFT JOIN items i ON l.item_id = i.id
+            WHERE l.user_id = ?
+            ORDER BY l.created_at DESC, l.rowid DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_open_listings_for_partner(path: str, city: str) -> list[dict]:
+    """Fetch open listings matching partner path and city (case-insensitive)."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                l.id, l.item_id, l.path, l.title, l.description,
+                l.city, l.price_expected_inr, l.co2e_saved_kg, l.status, l.created_at,
+                i.condition_json AS condition_json
+            FROM listings l
+            LEFT JOIN items i ON l.item_id = i.id
+            WHERE l.status = 'open'
+              AND l.path = ?
+              AND LOWER(l.city) = LOWER(?)
+            ORDER BY l.created_at DESC, l.rowid DESC
+            """,
+            (path, city.strip()),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def complete_listing(listing_id: str) -> dict | None:
+    """Mark a claimed listing as completed."""
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE listings SET status = 'completed' WHERE id = ?",
+            (listing_id,),
+        )
+    return get_listing(listing_id)
+
+
+def has_pending_offer(listing_id: str, partner_id: str) -> bool:
+    """Return True if this partner already has a pending offer on the listing."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT 1 FROM offers
+            WHERE listing_id = ? AND partner_id = ? AND status = 'pending'
+            LIMIT 1
+            """,
+            (listing_id, partner_id),
+        ).fetchone()
+    return row is not None
+
+
+def has_any_offer(listing_id: str, partner_id: str) -> bool:
+    """Return True if this partner has ever sent an offer on the listing."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM offers WHERE listing_id = ? AND partner_id = ? LIMIT 1",
+            (listing_id, partner_id),
+        ).fetchone()
+    return row is not None
+
+
+def create_offer(
+    listing_id: str,
+    partner_id: str,
+    message: str,
+    offer_price_inr: float | None = None,
+    contact_note: str = "",
+) -> dict:
+    """Insert a pending partner offer on a listing and return the stored offer."""
+    offer_id = str(uuid.uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO offers (
+                id, listing_id, partner_id, message, offer_price_inr, contact_note, status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'pending')
+            """,
+            (offer_id, listing_id, partner_id, message, offer_price_inr, contact_note),
+        )
+    created = get_offer(offer_id)
+    assert created is not None
+    return created
+
+
+def get_offer(offer_id: str) -> dict | None:
+    """Fetch an offer joined with partner organisation info and listing info."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                o.*,
+                u.org_name AS partner_org_name,
+                u.org_type AS partner_org_type,
+                u.city AS partner_city,
+                l.title AS listing_title,
+                l.path AS listing_path,
+                l.city AS listing_city,
+                l.status AS listing_status
+            FROM offers o
+            LEFT JOIN users u ON o.partner_id = u.id
+            LEFT JOIN listings l ON o.listing_id = l.id
+            WHERE o.id = ?
+            """,
+            (offer_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_offers_for_listing(listing_id: str) -> list[dict]:
+    """Fetch all offers on a listing with partner organisation details."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                o.*,
+                u.org_name AS partner_org_name,
+                u.org_type AS partner_org_type,
+                u.city AS partner_city
+            FROM offers o
+            LEFT JOIN users u ON o.partner_id = u.id
+            WHERE o.listing_id = ?
+            ORDER BY o.created_at DESC, o.rowid DESC
+            """,
+            (listing_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_offers_by_partner(partner_id: str) -> list[dict]:
+    """Fetch all offers submitted by a partner, newest first."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                o.*,
+                l.title AS listing_title,
+                l.path AS listing_path,
+                l.city AS listing_city,
+                l.status AS listing_status
+            FROM offers o
+            LEFT JOIN listings l ON o.listing_id = l.id
+            WHERE o.partner_id = ?
+            ORDER BY o.created_at DESC, o.rowid DESC
+            """,
+            (partner_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def accept_offer(offer_id: str, listing_id: str) -> dict | None:
+    """Accept one offer, reject all other pending offers on the listing, and mark listing claimed."""
+    with get_connection() as conn:
+        conn.execute("UPDATE offers SET status = 'accepted' WHERE id = ?", (offer_id,))
+        conn.execute(
+            "UPDATE offers SET status = 'rejected' WHERE listing_id = ? AND id != ? AND status = 'pending'",
+            (listing_id, offer_id),
+        )
+        conn.execute("UPDATE listings SET status = 'claimed' WHERE id = ?", (listing_id,))
+    return get_offer(offer_id)
+
+
+def reject_offer(offer_id: str) -> dict | None:
+    """Mark a pending offer as rejected."""
+    with get_connection() as conn:
+        conn.execute("UPDATE offers SET status = 'rejected' WHERE id = ?", (offer_id,))
+    return get_offer(offer_id)
 
 
 def get_item(item_id: str) -> dict | None:
@@ -275,16 +642,69 @@ def save_plan(plan_id: str, item_id: str, idea_id: str, plan) -> None:
         )
 
 
-def get_history(session_id: str | None = None, limit: int = 50) -> dict:
-    """Return session items (id, object, date, chosen idea title) and plan impact totals."""
+def get_history(
+    session_id: str | None = None,
+    limit: int = 50,
+    user_id: str | None = None,
+) -> dict:
+    """Return items, plan impact totals, and (for logged-in users) their listings."""
+    sid = session_id.strip() if session_id and session_id.strip() else ""
+    uid = user_id.strip() if user_id and user_id.strip() else ""
+
     with get_connection() as conn:
-        if session_id and session_id.strip():
-            sid = session_id.strip()
+        if uid:
+            if sid:
+                item_rows = conn.execute(
+                    """
+                    SELECT id, condition_json, created_at
+                    FROM items
+                    WHERE user_id = ? OR (session_id = ? AND (user_id IS NULL OR user_id = ''))
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (uid, sid, limit),
+                ).fetchall()
+                totals_row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(p.id) AS plans_count,
+                        COALESCE(SUM(p.co2e_saved_kg), 0.0) AS total_co2e,
+                        COALESCE(SUM(p.cost_hi), 0.0) AS total_cost_hi
+                    FROM plans p
+                    INNER JOIN items i ON p.item_id = i.id
+                    WHERE i.user_id = ? OR (i.session_id = ? AND (i.user_id IS NULL OR i.user_id = ''))
+                    """,
+                    (uid, sid),
+                ).fetchone()
+            else:
+                item_rows = conn.execute(
+                    """
+                    SELECT id, condition_json, created_at
+                    FROM items
+                    WHERE user_id = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (uid, limit),
+                ).fetchall()
+                totals_row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(p.id) AS plans_count,
+                        COALESCE(SUM(p.co2e_saved_kg), 0.0) AS total_co2e,
+                        COALESCE(SUM(p.cost_hi), 0.0) AS total_cost_hi
+                    FROM plans p
+                    INNER JOIN items i ON p.item_id = i.id
+                    WHERE i.user_id = ?
+                    """,
+                    (uid,),
+                ).fetchone()
+        elif sid:
             item_rows = conn.execute(
                 """
                 SELECT id, condition_json, created_at
                 FROM items
-                WHERE session_id = ?
+                WHERE session_id = ? AND (user_id IS NULL OR user_id = '')
                 ORDER BY created_at DESC, rowid DESC
                 LIMIT ?
                 """,
@@ -298,29 +718,13 @@ def get_history(session_id: str | None = None, limit: int = 50) -> dict:
                     COALESCE(SUM(p.cost_hi), 0.0) AS total_cost_hi
                 FROM plans p
                 INNER JOIN items i ON p.item_id = i.id
-                WHERE i.session_id = ?
+                WHERE i.session_id = ? AND (i.user_id IS NULL OR i.user_id = '')
                 """,
                 (sid,),
             ).fetchone()
         else:
-            item_rows = conn.execute(
-                """
-                SELECT id, condition_json, created_at
-                FROM items
-                ORDER BY created_at DESC, rowid DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-            totals_row = conn.execute(
-                """
-                SELECT
-                    COUNT(id) AS plans_count,
-                    COALESCE(SUM(co2e_saved_kg), 0.0) AS total_co2e,
-                    COALESCE(SUM(cost_hi), 0.0) AS total_cost_hi
-                FROM plans
-                """
-            ).fetchone()
+            item_rows = []
+            totals_row = None
 
         items_out: list[dict] = []
         for row in item_rows:
@@ -348,7 +752,7 @@ def get_history(session_id: str | None = None, limit: int = 50) -> dict:
                 }
             )
 
-    return {
+    result: dict = {
         "session_id": session_id,
         "items": items_out,
         "totals": {
@@ -356,6 +760,96 @@ def get_history(session_id: str | None = None, limit: int = 50) -> dict:
             "co2e_saved_kg": round(float(totals_row["total_co2e"]), 2) if totals_row else 0.0,
             "cost_hi": round(float(totals_row["total_cost_hi"]), 2) if totals_row else 0.0,
         },
+    }
+    if uid:
+        listing_rows = get_listings_by_user(uid)
+        result["listings"] = [
+            {
+                "id": row["id"],
+                "item_id": row["item_id"],
+                "path": row["path"],
+                "title": row["title"],
+                "status": row["status"],
+                "city": row["city"],
+                "price_expected_inr": row.get("price_expected_inr"),
+                "co2e_saved_kg": round(float(row.get("co2e_saved_kg") or 0.0), 2),
+                "offers_count": int(row.get("offers_count") or 0),
+                "created_at": row.get("created_at"),
+            }
+            for row in listing_rows
+        ]
+    return result
+
+
+def get_impact_summary(
+    user_id: str | None = None,
+    session_id: str | None = None,
+) -> dict:
+    """Compute circular impact totals from plans and completed listings."""
+    uid = user_id.strip() if user_id and user_id.strip() else ""
+    sid = session_id.strip() if session_id and session_id.strip() else ""
+
+    if not uid and not sid:
+        return {
+            "plans_made": 0,
+            "donated": 0,
+            "sold": 0,
+            "recycled": 0,
+            "co2e_saved_kg_total": 0.0,
+            "inr_value_total": 0.0,
+        }
+
+    with get_connection() as conn:
+        if uid:
+            plan_row = conn.execute(
+                """
+                SELECT COUNT(p.id) AS plans_made, COALESCE(SUM(p.co2e_saved_kg), 0.0) AS plan_co2
+                FROM plans p
+                INNER JOIN items i ON p.item_id = i.id
+                WHERE i.user_id = ?
+                """,
+                (uid,),
+            ).fetchone()
+            listing_row = conn.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN path = 'donate' THEN 1 ELSE 0 END) AS donated,
+                    SUM(CASE WHEN path = 'sell' THEN 1 ELSE 0 END) AS sold,
+                    SUM(CASE WHEN path = 'recycle' THEN 1 ELSE 0 END) AS recycled,
+                    COALESCE(SUM(co2e_saved_kg), 0.0) AS listing_co2,
+                    COALESCE(SUM(CASE WHEN path = 'sell' THEN COALESCE(price_expected_inr, 0.0) ELSE 0.0 END), 0.0) AS inr_total
+                FROM listings
+                WHERE user_id = ? AND status = 'completed'
+                """,
+                (uid,),
+            ).fetchone()
+        else:
+            plan_row = conn.execute(
+                """
+                SELECT COUNT(p.id) AS plans_made, COALESCE(SUM(p.co2e_saved_kg), 0.0) AS plan_co2
+                FROM plans p
+                INNER JOIN items i ON p.item_id = i.id
+                WHERE i.session_id = ? AND (i.user_id IS NULL OR i.user_id = '')
+                """,
+                (sid,),
+            ).fetchone()
+            listing_row = None
+
+    plans_made = int(plan_row["plans_made"] or 0) if plan_row else 0
+    plan_co2 = float(plan_row["plan_co2"] or 0.0) if plan_row else 0.0
+    donated = int(listing_row["donated"] or 0) if listing_row else 0
+    sold = int(listing_row["sold"] or 0) if listing_row else 0
+    recycled = int(listing_row["recycled"] or 0) if listing_row else 0
+    listing_co2 = float(listing_row["listing_co2"] or 0.0) if listing_row else 0.0
+    inr_total = float(listing_row["inr_total"] or 0.0) if listing_row else 0.0
+
+    return {
+        "plans_made": plans_made,
+        "donated": donated,
+        "sold": sold,
+        "recycled": recycled,
+        "co2e_saved_kg_total": round(plan_co2 + listing_co2, 2),
+        "inr_value_total": round(inr_total, 2),
     }
 
 
