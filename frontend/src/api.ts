@@ -23,9 +23,17 @@ import {
   mockRejectOffer,
   mockSendFeedback,
 } from './mock';
+import {
+  mockGetMarket,
+  mockGetMarketItem,
+  mockGetNewCount,
+  mockReportListing,
+  mockRequestToBuy,
+} from './mock/market';
 import type {
   AnalyzeResponse,
   AuthResponse,
+  BuyRequestPayload,
   CreateListingPayload,
   CreateOfferPayload,
   FeedbackResponse,
@@ -34,6 +42,9 @@ import type {
   ImpactSummary,
   Listing,
   LoginPayload,
+  MarketItem,
+  MarketQueryParams,
+  MarketResponse,
   Offer,
   PathAdvice,
   PathGoal,
@@ -599,4 +610,90 @@ export async function getImpact(sessionId?: string): Promise<ImpactSummary> {
   const sid = sessionId || getSessionId();
   const query = new URLSearchParams({ session_id: sid });
   return requestJson<ImpactSummary>(`/api/impact?${query.toString()}`);
+}
+
+/* ---------------- Phase 3: Marketplace API Functions ---------------- */
+
+function prefixImageUrl(item: MarketItem): MarketItem {
+  if (!item.image_url || /^https?:\/\//i.test(item.image_url)) {
+    return item;
+  }
+  const path = item.image_url.startsWith('/') ? item.image_url : `/${item.image_url}`;
+  return {
+    ...item,
+    image_url: `${API_BASE}${path}`,
+  };
+}
+
+/** Browse public open sell listings with search, filters, sorting, and pagination. */
+export async function getMarket(params: MarketQueryParams = {}): Promise<MarketResponse> {
+  if (USE_MOCK) {
+    return mockGetMarket(params);
+  }
+  const search = new URLSearchParams();
+  if (params.query?.trim()) search.set('query', params.query.trim());
+  if (params.category?.trim()) search.set('category', params.category.trim());
+  if (params.city?.trim()) search.set('city', params.city.trim());
+  if (params.max_price !== undefined && params.max_price !== null) {
+    search.set('max_price', String(params.max_price));
+  }
+  if (params.condition?.trim()) search.set('condition', params.condition.trim());
+  if (params.sort) search.set('sort', params.sort);
+  if (params.limit !== undefined) search.set('limit', String(params.limit));
+  if (params.offset !== undefined) search.set('offset', String(params.offset));
+
+  const qs = search.toString();
+  const res = await requestJson<MarketResponse>(`/api/market${qs ? `?${qs}` : ''}`);
+  return {
+    items: (res.items || []).map(prefixImageUrl),
+    total: res.total ?? 0,
+  };
+}
+
+/** Fetch a single public Marketplace listing by ID. */
+export async function getMarketItem(id: string): Promise<MarketItem> {
+  if (USE_MOCK) {
+    return mockGetMarketItem(id);
+  }
+  const item = await requestJson<MarketItem>(`/api/market/${encodeURIComponent(id)}`);
+  return prefixImageUrl(item);
+}
+
+/** Poll count of new open sell listings created after the given ISO timestamp. */
+export async function getNewCount(since: string): Promise<{ count: number }> {
+  if (USE_MOCK) {
+    return mockGetNewCount(since);
+  }
+  const qs = new URLSearchParams({ since }).toString();
+  return requestJson<{ count: number }>(`/api/market/new_count?${qs}`);
+}
+
+/** Send a citizen buy request on an open Marketplace listing (login required). */
+export async function requestToBuy(id: string, payload: BuyRequestPayload): Promise<Offer> {
+  if (USE_MOCK) {
+    return mockRequestToBuy(id, payload, getAuthToken());
+  }
+  return requestJson<Offer>(`/api/market/${encodeURIComponent(id)}/buy-request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Report an inappropriate Marketplace listing (login required; 3 reports hide it). */
+export async function reportListing(
+  id: string,
+  reason: string,
+): Promise<{ status: string; hidden: boolean }> {
+  if (USE_MOCK) {
+    return mockReportListing(id, reason, getAuthToken());
+  }
+  return requestJson<{ status: string; hidden: boolean }>(
+    `/api/market/${encodeURIComponent(id)}/report`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    },
+  );
 }

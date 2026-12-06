@@ -428,3 +428,26 @@ Phase 2 extends SecondLife AI from a DIY-only tool into a **Four Paths** circula
    Partner accounts are demo accounts rather than real vetted NGOs or recyclers, resale and scrap rates are indicative local estimates, and verification is manual. There is also no live map matching or in-app real-time chat.
 8. **What is the future work for Phase 2?**
    Future versions can add document-based KYC onboarding for real NGOs and recyclers, geolocation radius matching, live scrap/resale market feeds, and optional UPI/escrow integration.
+
+---
+
+## 12. Phase 3: Marketplace
+
+### Overview
+The **Marketplace** is a public local second-hand board where citizens can browse items that other citizens are selling and send a **buy request** (reusing the existing `listings` and `offers` tables):
+- **What appears**: Only `open` `sell` listings from other users (`hidden = 0`), never hazard-blocked items and never your own listings.
+- **Fair-price badge**: Each listing compares `price_expected_inr` against the deterministic `paths.sell_price_band` (`[lo, hi]`) and shows `good_deal` (at or below `lo`), `fair` (inside `[lo, hi]`), or `high` (above `hi`).
+- **Privacy rules**: Browsing is public, while sending a buy request or reporting requires login. Listings only display `"Sold by <first name> in <city>"` (no email, phone, or street address), and a buyer's `contact_note` is revealed to the seller only after the seller accepts the buy request. No payments happen in the app; deals are completed offline with a safety tip to meet in a public place.
+- **Search & filters**: Keyword search uses BM25 (already in the project) over `title`, `description`, and `category`, with filters for `category`, `city`, `max_price`, and `condition`, plus sorting by newest or price.
+- **Polling feed**: The frontend polls `GET /api/market/new_count?since=<ISO time>` every 20 seconds to show an `"N new items"` banner without needing WebSockets.
+
+### 4 Marketplace Viva Questions & 2-Line Answers
+
+1. **Why are there no online payments in the Marketplace?**
+   Adding payment gateways, escrow, and dispute handling creates financial and compliance risks outside the scope of a mini-project. Instead, buyers and sellers coordinate offline after a buy request is accepted, with a reminder to meet in a public place.
+2. **How is the fair-price badge decided?**
+   It compares the seller's asking price (`price_expected_inr`) against the deterministic `sell_price_band` (`[lo, hi]`) from `paths.py` and `path_factors.csv`. Prices at or below `lo` are labeled `good_deal`, prices within the band are `fair`, and prices above `hi` are `high`.
+3. **How does Marketplace search work?**
+   Keyword queries run BM25 (already used in Phase 1 retrieval) across each listing's `title`, `description`, and `category` to rank relevant matches. Results can also be filtered by `category`, `city`, `max_price`, and `condition`, and sorted by newest or price.
+4. **How is abuse or spam handled on the Marketplace?**
+   Logged-in users can click **Report** (`POST /api/market/{id}/report`) to flag an inappropriate listing in the `reports` table. Once a listing reaches 3 reports, it is automatically hidden (`listings.hidden = 1`) from the public feed until reviewed and restored by an admin script, alongside existing rate limits.

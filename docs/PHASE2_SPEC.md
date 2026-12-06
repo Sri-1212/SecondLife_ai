@@ -221,3 +221,35 @@ Send bugs to the group with a screenshot and the exact error. Friend 1 fixes bac
 5. Power bank photo: only the safe-recycle path.
 6. Show tests passing and the architecture slide.
 Backup: a screen recording of the full run.
+
+---
+
+## Phase 3: Marketplace
+
+### Decisions
+
+| Topic | Decision |
+| :--- | :--- |
+| Who can sell/buy | Any logged-in citizen (partners keep their own dashboard) |
+| What appears in the feed | Open sell listings of others (never hazard-blocked items, never your own) |
+| Browsing | Public, without login. Buying/contacting needs login |
+| Search | Keyword search over title + description + category (BM25, already in the project), filters: category, city, max price, condition. Sort: newest, price low-high |
+| "Live feed" | The page polls the server every 20 seconds and shows "N new items" (no websockets) |
+| Seller display | "Sold by \<first name\> in \<city\>". No email, no phone, no address |
+| Contact | Buyer sends a "buy request" (= an offer from a citizen) with a message and contact note. The note is shown to the seller only after the seller accepts, as before |
+| Payment | None in the app. Deal is done offline. Show a safety tip: meet in a public place |
+| Photos | The listing shows the item's photo through `GET /api/listings/{id}/image` (only for open sell listings) |
+| Fair price | `fair_price_label`: `good_deal` if price <= band low, `fair` inside the band, `high` above the band. The band comes from `paths.sell_price_band` (table-based) |
+| Abuse | A "Report" button stores a report; 3 reports hide a listing from the feed (admin script can restore it). Rate limits stay |
+
+### Contract (Phase 3)
+
+- `GET /api/market?query=&category=&city=&max_price=&condition=&sort=new|price_asc|price_desc&limit=20&offset=0` -> `{items:[{id,title,description,category,condition_label,city,price_expected_inr,fair_price_label,fair_band:[lo,hi],seller_first_name,created_at,image_url}], total}` (public)
+- `GET /api/market/{id}` -> single item (public)
+- `GET /api/market/new_count?since=<ISO time>` -> `{count}` (for the live "N new items" banner)
+- `GET /api/listings/{id}/image` -> the image (only for open sell listings)
+- `POST /api/market/{id}/buy-request` (login required, not the owner, one per listing) `{message, offer_price_inr?, contact_note}` -> offer (same table as partner offers, with `buyer_user_id` for citizens)
+- `POST /api/market/{id}/report` (login required) `{reason}`
+- `GET /api/offers/mine` now also returns the buy requests of citizens
+- Table changes: `offers.partner_id` becomes nullable and gets `buyer_user_id`; new table `reports(id, listing_id, user_id, reason, created_at)`; `listings.hidden INTEGER DEFAULT 0`
+

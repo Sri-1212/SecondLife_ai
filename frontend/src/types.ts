@@ -284,8 +284,11 @@ export interface Offer {
   listing_id: string;
   listing_title?: string;
   listing_path?: ListingPath;
+  listing_city?: string;
+  listing_status?: ListingStatus | string;
   city?: string;
-  partner_id: string;
+  partner_id?: string | null;
+  buyer_first_name?: string | null;
   partner_name?: string;
   org_name?: string;
   org_type?: OrgType;
@@ -303,4 +306,48 @@ export interface ImpactSummary {
   recycled: number;
   co2e_saved_kg_total: number;
   inr_value_total: number;
+}
+
+/* ---------------- Phase 3: Public Marketplace ---------------- */
+
+export type FairPriceLabel = 'good_deal' | 'fair' | 'high';
+
+export type MarketSort = 'new' | 'price_asc' | 'price_desc';
+
+export interface MarketItem {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  condition_label: ConditionLabel;
+  city: string;
+  price_expected_inr: number | null;
+  seller_first_name: string;
+  created_at: string;
+  image_url: string;
+  fair_band: [number, number] | number[];
+  fair_price_label: FairPriceLabel | null;
+  already_requested?: boolean;
+}
+
+export interface MarketResponse {
+  items: MarketItem[];
+  total: number;
+}
+
+export interface MarketQueryParams {
+  query?: string;
+  category?: string;
+  city?: string;
+  max_price?: number;
+  condition?: string;
+  sort?: MarketSort;
+  limit?: number;
+  offset?: number;
+}
+
+export interface BuyRequestPayload {
+  message: string;
+  offer_price_inr?: number | null;
+  contact_note: string;
 }

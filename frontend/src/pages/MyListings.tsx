@@ -5,6 +5,7 @@ import {
   completeListing,
   listingOffers,
   myListings,
+  myOffers,
   rejectOffer,
 } from '../api';
 import type { FriendlyErrorInfo } from '../api';
@@ -37,9 +38,15 @@ export function MyListings() {
   const { showToast } = useToast();
   const handleApiError = useApiErrorHandler();
 
+  const [activeTab, setActiveTab] = useState<'listings' | 'requests'>('listings');
   const [listings, setListings] = useState<Listing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
+
+  const [myRequests, setMyRequests] = useState<Offer[]>([]);
+  const [isLoadingRequests, setIsLoadingRequests] = useState(false);
+  const [requestsLoaded, setRequestsLoaded] = useState(false);
+  const [requestsError, setRequestsError] = useState<FriendlyErrorInfo | null>(null);
 
   const [expandedListingId, setExpandedListingId] = useState<string | null>(null);
   const [offersByListing, setOffersByListing] = useState<Record<string, Offer[]>>({});
@@ -68,6 +75,32 @@ export function MyListings() {
       active = false;
     };
   }, [handleApiError]);
+
+  useEffect(() => {
+    if (activeTab !== 'requests' || requestsLoaded) {
+      return;
+    }
+    let active = true;
+    myOffers()
+      .then((rows) => {
+        if (active) {
+          setMyRequests(rows);
+          setRequestsError(null);
+          setRequestsLoaded(true);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setRequestsError(handleApiError(err, 'Could not load your buy requests.'));
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingRequests(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, requestsLoaded, handleApiError]);
 
   async function fetchOffersForListing(listingId: string) {
     setLoadingOffersId(listingId);
@@ -163,7 +196,7 @@ export function MyListings() {
             My listings
           </h1>
           <p className="text-sm text-stone-600 sm:text-base">
-            Review partner offers on your donated, sold, or recycled items and mark completed handovers.
+            Review partner offers and buyer requests, or track buy requests you sent.
           </p>
         </div>
 
@@ -175,9 +208,129 @@ export function MyListings() {
         </Link>
       </div>
 
-      {errorInfo && (
-        <ErrorState title={errorInfo.title} message={errorInfo.message} kind={errorInfo.kind} />
-      )}
+      {/* Tabs: My listings / My requests */}
+      <div className="flex gap-2 border-b border-stone-200 pb-2" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'listings'}
+          onClick={() => setActiveTab('listings')}
+          className={`min-h-[40px] rounded-xl px-4 py-2 text-sm font-semibold transition ${
+            activeTab === 'listings'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'text-stone-700 hover:bg-stone-100'
+          }`}
+        >
+          My listings
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'requests'}
+          onClick={() => {
+            if (!requestsLoaded) {
+              setIsLoadingRequests(true);
+            }
+            setActiveTab('requests');
+          }}
+          className={`min-h-[40px] rounded-xl px-4 py-2 text-sm font-semibold transition ${
+            activeTab === 'requests'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'text-stone-700 hover:bg-stone-100'
+          }`}
+        >
+          My requests
+        </button>
+      </div>
+
+      {activeTab === 'requests' ? (
+        <div className="space-y-4">
+          {requestsError && (
+            <ErrorState
+              title={requestsError.title}
+              message={requestsError.message}
+              kind={requestsError.kind}
+            />
+          )}
+
+          {isLoadingRequests ? (
+            <div className="space-y-3" aria-label="Loading your requests">
+              {[1, 2].map((n) => (
+                <div
+                  key={n}
+                  className="h-24 animate-pulse rounded-2xl border border-stone-200 bg-white p-5"
+                />
+              ))}
+            </div>
+          ) : myRequests.length === 0 ? (
+            <section className="rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm sm:p-8">
+              <p className="text-base font-bold text-stone-900">No buy requests sent yet</p>
+              <p className="mt-1 text-sm text-stone-600">
+                Browse the Marketplace to find second-hand items from neighbours.
+              </p>
+              <div className="mt-5">
+                <Link
+                  to="/market"
+                  className="inline-flex min-h-[44px] items-center rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+                >
+                  Browse Marketplace
+                </Link>
+              </div>
+            </section>
+          ) : (
+            <ul className="space-y-3">
+              {myRequests.map((req) => (
+                <li
+                  key={req.id}
+                  className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <Link
+                        to={`/market/${req.listing_id}`}
+                        className="text-base font-bold text-stone-900 hover:text-emerald-700 hover:underline"
+                      >
+                        {req.listing_title || 'Marketplace listing'}
+                      </Link>
+                      {req.listing_city && (
+                        <p className="text-xs text-stone-500">{req.listing_city}</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {typeof req.offer_price_inr === 'number' && (
+                        <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                          Offered: Rs. {Math.round(req.offer_price_inr)}
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                          OFFER_STATUS_CLASSES[req.status]
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="mt-2 text-sm text-stone-700">{req.message}</p>
+
+                  {req.status === 'accepted' && req.contact_note && (
+                    <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
+                      <span className="font-bold">Contact note: </span>
+                      <span>{req.contact_note}</span>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <>
+          {errorInfo && (
+            <ErrorState title={errorInfo.title} message={errorInfo.message} kind={errorInfo.kind} />
+          )}
 
       {isLoading ? (
         <div className="space-y-3" aria-label="Loading your listings">
@@ -273,21 +426,26 @@ export function MyListings() {
 
                 {isOpen && (
                   <div className="border-t border-stone-200 bg-stone-50/70 p-5">
-                    <h3 className="text-sm font-bold text-stone-900">Partner offers</h3>
+                    <h3 className="text-sm font-bold text-stone-900">
+                      {item.path === 'sell' ? 'Offers & buy requests' : 'Partner offers'}
+                    </h3>
 
                     {isLoadingOffers ? (
                       <div className="mt-3 h-16 animate-pulse rounded-xl bg-stone-200/80" />
                     ) : offers.length === 0 ? (
                       <p className="mt-2 rounded-xl border border-stone-200 bg-white p-4 text-sm text-stone-600">
-                        No partner offers yet. Verified partners in {item.city} will see this
-                        listing and can send an offer here.
+                        {item.path === 'sell'
+                          ? `No offers or buy requests yet. Neighbours and verified buyers in ${item.city} can send requests here.`
+                          : `No partner offers yet. Verified partners in ${item.city} will see this listing and can send an offer here.`}
                       </p>
                     ) : (
                       <ul className="mt-3 space-y-3">
                         {offers.map((offer) => {
                           const isBusy = busyOfferId === offer.id;
-                          const orgDisplay =
-                            offer.org_name || offer.partner_name || 'Partner organisation';
+                          const isCitizenBuyer = Boolean(offer.buyer_first_name) || !offer.partner_id;
+                          const senderDisplay = isCitizenBuyer
+                            ? offer.buyer_first_name || 'Citizen buyer'
+                            : offer.org_name || offer.partner_name || 'Partner organisation';
 
                           return (
                             <li
@@ -296,11 +454,17 @@ export function MyListings() {
                             >
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div>
-                                  <p className="text-sm font-bold text-stone-900">{orgDisplay}</p>
-                                  {offer.org_type && (
+                                  <p className="text-sm font-bold text-stone-900">{senderDisplay}</p>
+                                  {isCitizenBuyer ? (
                                     <p className="text-xs uppercase tracking-wide text-stone-500">
-                                      {offer.org_type}
+                                      Marketplace buyer
                                     </p>
+                                  ) : (
+                                    offer.org_type && (
+                                      <p className="text-xs uppercase tracking-wide text-stone-500">
+                                        {offer.org_type}
+                                      </p>
+                                    )
                                   )}
                                 </div>
 
@@ -324,7 +488,9 @@ export function MyListings() {
 
                               {offer.status === 'accepted' && offer.contact_note && (
                                 <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
-                                  <span className="font-bold">Partner contact note: </span>
+                                  <span className="font-bold">
+                                    {isCitizenBuyer ? 'Buyer contact note: ' : 'Partner contact note: '}
+                                  </span>
                                   <span>{offer.contact_note}</span>
                                 </div>
                               )}
@@ -360,6 +526,8 @@ export function MyListings() {
             );
           })}
         </ul>
+      )}
+        </>
       )}
     </div>
   );
