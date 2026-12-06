@@ -17,11 +17,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import settings
 from app.db import init_db
 from app.routers.api import router as api_router
+from app.routers.auth import router as auth_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("secondlife.startup")
 
 RATE_LIMIT_MAX_REQUESTS = 30
+AUTH_RATE_LIMIT_MAX_REQUESTS = 10
 RATE_LIMIT_WINDOW_SECONDS = 60.0
 _rate_lock = threading.Lock()
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
@@ -31,6 +33,12 @@ def reset_rate_limiter() -> None:
     """Clear in-memory rate-limit counters (used by tests)."""
     with _rate_lock:
         _rate_buckets.clear()
+
+
+def _client_ip(request: Request) -> str:
+    """Extract client IP from X-Forwarded-For or the underlying socket."""
+    forwarded_for = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return forwarded_for or (request.client.host if request.client else "unknown")
 
 
 async def _rate_limit_key(request: Request) -> str:
@@ -51,9 +59,7 @@ async def _rate_limit_key(request: Request) -> str:
     if sid:
         return f"session:{sid}"
 
-    forwarded_for = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    client_ip = forwarded_for or (request.client.host if request.client else "unknown")
-    return f"ip:{client_ip}"
+    return f"ip:{_client_ip(request)}"
 
 
 @asynccontextmanager
@@ -80,9 +86,16 @@ app.add_middleware(
 
 @app.middleware("http")
 async def api_rate_limit_middleware(request: Request, call_next):
-    """Enforce 30 requests/min per session_id or IP on /api/* endpoints."""
-    if request.url.path.startswith("/api/"):
-        key = await _rate_limit_key(request)
+    """Enforce 10 req/min per IP on /api/auth/* and 30 req/min on other /api/* endpoints."""
+    path = request.url.path
+    if path.startswith("/api/"):
+        if path.startswith("/api/auth/"):
+            key = f"auth_ip:{_client_ip(request)}"
+            limit = AUTH_RATE_LIMIT_MAX_REQUESTS
+        else:
+            key = await _rate_limit_key(request)
+            limit = RATE_LIMIT_MAX_REQUESTS
+
         now = time.monotonic()
         cutoff = now - RATE_LIMIT_WINDOW_SECONDS
 
@@ -90,12 +103,12 @@ async def api_rate_limit_middleware(request: Request, call_next):
             bucket = _rate_buckets[key]
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()
-            if len(bucket) >= RATE_LIMIT_MAX_REQUESTS:
+            if len(bucket) >= limit:
                 return JSONResponse(
                     status_code=429,
                     content={
                         "error": "Too many requests",
-                        "detail": "Rate limit exceeded (30 requests/min). Please try again in a minute.",
+                        "detail": f"Rate limit exceeded ({limit} requests/min). Please try again in a minute.",
                     },
                 )
             bucket.append(now)
@@ -147,6 +160,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 
 app.include_router(api_router)
+app.include_router(auth_router)
 
 
 @app.get("/health")

@@ -25,6 +25,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS items (
                 id TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL,
+                user_id TEXT,
                 image_path TEXT NOT NULL,
                 condition_json TEXT NOT NULL,
                 hazard_json TEXT NOT NULL DEFAULT '{}',
@@ -80,9 +81,51 @@ def init_db() -> None:
                 ok INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('citizen', 'partner')),
+                org_name TEXT,
+                org_type TEXT CHECK(org_type IN ('ngo', 'recycler', 'buyer') OR org_type IS NULL),
+                city TEXT NOT NULL DEFAULT '',
+                verified INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS listings (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                path TEXT NOT NULL CHECK(path IN ('donate', 'sell', 'recycle')),
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                city TEXT NOT NULL,
+                price_expected_inr REAL,
+                co2e_saved_kg REAL NOT NULL DEFAULT 0.0,
+                status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'claimed', 'completed', 'cancelled')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS offers (
+                id TEXT PRIMARY KEY,
+                listing_id TEXT NOT NULL,
+                partner_id TEXT NOT NULL,
+                message TEXT NOT NULL DEFAULT '',
+                offer_price_inr REAL,
+                contact_note TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
         # Add columns cleanly if upgrading an existing local secondlife.db.
+        item_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(items)").fetchall()
+        }
+        if "user_id" not in item_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN user_id TEXT")
         idea_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(ideas)").fetchall()
         }
@@ -122,16 +165,85 @@ def insert_item(
     image_path: str,
     condition_json: str,
     hazard_json: str = "{}",
+    user_id: str | None = None,
 ) -> None:
     """Insert an analyzed object record into the items table."""
     with get_connection() as conn:
         conn.execute(
             """
-            INSERT INTO items (id, session_id, image_path, condition_json, hazard_json)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO items (id, session_id, user_id, image_path, condition_json, hazard_json)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (item_id, session_id, image_path, condition_json, hazard_json),
+            (item_id, session_id, user_id, image_path, condition_json, hazard_json),
         )
+
+
+def create_user(
+    email: str,
+    password_hash: str,
+    role: str,
+    city: str = "",
+    org_name: str | None = None,
+    org_type: str | None = None,
+    verified: int | bool = 0,
+    user_id: str | None = None,
+) -> dict:
+    """Insert a citizen or partner user row and return the created record."""
+    uid = user_id or str(uuid.uuid4())
+    normalized_email = email.strip().lower()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, password_hash, role, org_name, org_type, city, verified)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                uid,
+                normalized_email,
+                password_hash,
+                role,
+                org_name.strip() if isinstance(org_name, str) and org_name.strip() else None,
+                org_type,
+                city.strip(),
+                1 if verified else 0,
+            ),
+        )
+    created = get_user(uid)
+    assert created is not None
+    return created
+
+
+def get_user_by_email(email: str) -> dict | None:
+    """Fetch a user row by normalized email, or return None if not found."""
+    normalized_email = email.strip().lower()
+    if not normalized_email:
+        return None
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE LOWER(email) = ?",
+            (normalized_email,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_user(user_id: str) -> dict | None:
+    """Fetch a user row by ID, or return None if not found."""
+    if not user_id or not user_id.strip():
+        return None
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id.strip(),)).fetchone()
+    return dict(row) if row is not None else None
+
+
+def set_user_verified(email: str, verified: bool = True) -> dict | None:
+    """Update a user's verified flag by email and return the updated record."""
+    normalized_email = email.strip().lower()
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET verified = ? WHERE LOWER(email) = ?",
+            (1 if verified else 0, normalized_email),
+        )
+    return get_user_by_email(normalized_email)
 
 
 def get_item(item_id: str) -> dict | None:
