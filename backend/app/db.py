@@ -126,6 +126,14 @@ def init_db() -> None:
         }
         if "user_id" not in item_cols:
             conn.execute("ALTER TABLE items ADD COLUMN user_id TEXT")
+
+        listing_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(listings)").fetchall()
+        }
+        if "co2e_saved_kg" not in listing_cols:
+            conn.execute(
+                "ALTER TABLE listings ADD COLUMN co2e_saved_kg REAL DEFAULT 0.0"
+            )
         idea_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(ideas)").fetchall()
         }
@@ -634,16 +642,69 @@ def save_plan(plan_id: str, item_id: str, idea_id: str, plan) -> None:
         )
 
 
-def get_history(session_id: str | None = None, limit: int = 50) -> dict:
-    """Return session items (id, object, date, chosen idea title) and plan impact totals."""
+def get_history(
+    session_id: str | None = None,
+    limit: int = 50,
+    user_id: str | None = None,
+) -> dict:
+    """Return items, plan impact totals, and (for logged-in users) their listings."""
+    sid = session_id.strip() if session_id and session_id.strip() else ""
+    uid = user_id.strip() if user_id and user_id.strip() else ""
+
     with get_connection() as conn:
-        if session_id and session_id.strip():
-            sid = session_id.strip()
+        if uid:
+            if sid:
+                item_rows = conn.execute(
+                    """
+                    SELECT id, condition_json, created_at
+                    FROM items
+                    WHERE user_id = ? OR (session_id = ? AND (user_id IS NULL OR user_id = ''))
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (uid, sid, limit),
+                ).fetchall()
+                totals_row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(p.id) AS plans_count,
+                        COALESCE(SUM(p.co2e_saved_kg), 0.0) AS total_co2e,
+                        COALESCE(SUM(p.cost_hi), 0.0) AS total_cost_hi
+                    FROM plans p
+                    INNER JOIN items i ON p.item_id = i.id
+                    WHERE i.user_id = ? OR (i.session_id = ? AND (i.user_id IS NULL OR i.user_id = ''))
+                    """,
+                    (uid, sid),
+                ).fetchone()
+            else:
+                item_rows = conn.execute(
+                    """
+                    SELECT id, condition_json, created_at
+                    FROM items
+                    WHERE user_id = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (uid, limit),
+                ).fetchall()
+                totals_row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(p.id) AS plans_count,
+                        COALESCE(SUM(p.co2e_saved_kg), 0.0) AS total_co2e,
+                        COALESCE(SUM(p.cost_hi), 0.0) AS total_cost_hi
+                    FROM plans p
+                    INNER JOIN items i ON p.item_id = i.id
+                    WHERE i.user_id = ?
+                    """,
+                    (uid,),
+                ).fetchone()
+        elif sid:
             item_rows = conn.execute(
                 """
                 SELECT id, condition_json, created_at
                 FROM items
-                WHERE session_id = ?
+                WHERE session_id = ? AND (user_id IS NULL OR user_id = '')
                 ORDER BY created_at DESC, rowid DESC
                 LIMIT ?
                 """,
@@ -657,29 +718,13 @@ def get_history(session_id: str | None = None, limit: int = 50) -> dict:
                     COALESCE(SUM(p.cost_hi), 0.0) AS total_cost_hi
                 FROM plans p
                 INNER JOIN items i ON p.item_id = i.id
-                WHERE i.session_id = ?
+                WHERE i.session_id = ? AND (i.user_id IS NULL OR i.user_id = '')
                 """,
                 (sid,),
             ).fetchone()
         else:
-            item_rows = conn.execute(
-                """
-                SELECT id, condition_json, created_at
-                FROM items
-                ORDER BY created_at DESC, rowid DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-            totals_row = conn.execute(
-                """
-                SELECT
-                    COUNT(id) AS plans_count,
-                    COALESCE(SUM(co2e_saved_kg), 0.0) AS total_co2e,
-                    COALESCE(SUM(cost_hi), 0.0) AS total_cost_hi
-                FROM plans
-                """
-            ).fetchone()
+            item_rows = []
+            totals_row = None
 
         items_out: list[dict] = []
         for row in item_rows:
@@ -707,7 +752,7 @@ def get_history(session_id: str | None = None, limit: int = 50) -> dict:
                 }
             )
 
-    return {
+    result: dict = {
         "session_id": session_id,
         "items": items_out,
         "totals": {
@@ -715,6 +760,96 @@ def get_history(session_id: str | None = None, limit: int = 50) -> dict:
             "co2e_saved_kg": round(float(totals_row["total_co2e"]), 2) if totals_row else 0.0,
             "cost_hi": round(float(totals_row["total_cost_hi"]), 2) if totals_row else 0.0,
         },
+    }
+    if uid:
+        listing_rows = get_listings_by_user(uid)
+        result["listings"] = [
+            {
+                "id": row["id"],
+                "item_id": row["item_id"],
+                "path": row["path"],
+                "title": row["title"],
+                "status": row["status"],
+                "city": row["city"],
+                "price_expected_inr": row.get("price_expected_inr"),
+                "co2e_saved_kg": round(float(row.get("co2e_saved_kg") or 0.0), 2),
+                "offers_count": int(row.get("offers_count") or 0),
+                "created_at": row.get("created_at"),
+            }
+            for row in listing_rows
+        ]
+    return result
+
+
+def get_impact_summary(
+    user_id: str | None = None,
+    session_id: str | None = None,
+) -> dict:
+    """Compute circular impact totals from plans and completed listings."""
+    uid = user_id.strip() if user_id and user_id.strip() else ""
+    sid = session_id.strip() if session_id and session_id.strip() else ""
+
+    if not uid and not sid:
+        return {
+            "plans_made": 0,
+            "donated": 0,
+            "sold": 0,
+            "recycled": 0,
+            "co2e_saved_kg_total": 0.0,
+            "inr_value_total": 0.0,
+        }
+
+    with get_connection() as conn:
+        if uid:
+            plan_row = conn.execute(
+                """
+                SELECT COUNT(p.id) AS plans_made, COALESCE(SUM(p.co2e_saved_kg), 0.0) AS plan_co2
+                FROM plans p
+                INNER JOIN items i ON p.item_id = i.id
+                WHERE i.user_id = ?
+                """,
+                (uid,),
+            ).fetchone()
+            listing_row = conn.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN path = 'donate' THEN 1 ELSE 0 END) AS donated,
+                    SUM(CASE WHEN path = 'sell' THEN 1 ELSE 0 END) AS sold,
+                    SUM(CASE WHEN path = 'recycle' THEN 1 ELSE 0 END) AS recycled,
+                    COALESCE(SUM(co2e_saved_kg), 0.0) AS listing_co2,
+                    COALESCE(SUM(CASE WHEN path = 'sell' THEN COALESCE(price_expected_inr, 0.0) ELSE 0.0 END), 0.0) AS inr_total
+                FROM listings
+                WHERE user_id = ? AND status = 'completed'
+                """,
+                (uid,),
+            ).fetchone()
+        else:
+            plan_row = conn.execute(
+                """
+                SELECT COUNT(p.id) AS plans_made, COALESCE(SUM(p.co2e_saved_kg), 0.0) AS plan_co2
+                FROM plans p
+                INNER JOIN items i ON p.item_id = i.id
+                WHERE i.session_id = ? AND (i.user_id IS NULL OR i.user_id = '')
+                """,
+                (sid,),
+            ).fetchone()
+            listing_row = None
+
+    plans_made = int(plan_row["plans_made"] or 0) if plan_row else 0
+    plan_co2 = float(plan_row["plan_co2"] or 0.0) if plan_row else 0.0
+    donated = int(listing_row["donated"] or 0) if listing_row else 0
+    sold = int(listing_row["sold"] or 0) if listing_row else 0
+    recycled = int(listing_row["recycled"] or 0) if listing_row else 0
+    listing_co2 = float(listing_row["listing_co2"] or 0.0) if listing_row else 0.0
+    inr_total = float(listing_row["inr_total"] or 0.0) if listing_row else 0.0
+
+    return {
+        "plans_made": plans_made,
+        "donated": donated,
+        "sold": sold,
+        "recycled": recycled,
+        "co2e_saved_kg_total": round(plan_co2 + listing_co2, 2),
+        "inr_value_total": round(inr_total, 2),
     }
 
 

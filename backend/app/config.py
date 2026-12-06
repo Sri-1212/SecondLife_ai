@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     MOCK_LLM: bool = False
     JWT_SECRET: str = ""
     JWT_EXPIRE_HOURS: int = 24
+    CORS_ORIGINS: str = "http://localhost:5173"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Parse comma-separated CORS origins from env with localhost fallback."""
+        origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        return origins or ["http://localhost:5173"]
 
     model_config = SettingsConfigDict(
         env_file=ENV_PATH,

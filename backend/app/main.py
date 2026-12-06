@@ -18,6 +18,7 @@ from app.config import settings
 from app.db import init_db
 from app.routers.api import router as api_router
 from app.routers.auth import router as auth_router
+from app.routers.impact import router as impact_router
 from app.routers.listings import router as listings_router
 from app.routers.paths import router as paths_router
 
@@ -76,10 +77,10 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="SecondLife AI", lifespan=lifespan)
 
-# Allow the Vite React frontend to call this API during local development.
+# Allow configured frontend origins (defaults to http://localhost:5173).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -165,6 +166,7 @@ app.include_router(api_router)
 app.include_router(auth_router)
 app.include_router(paths_router)
 app.include_router(listings_router)
+app.include_router(impact_router)
 
 
 @app.get("/health")

@@ -2,11 +2,12 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app import db, paths
 from app.agents import hazard, path_writer
+from app.auth import get_optional_user
 from app.schemas import ConditionReport, HazardResult
 
 router = APIRouter(prefix="/api/paths", tags=["paths"])
@@ -74,11 +75,20 @@ def _parse_hazard(item_row: dict, report: ConditionReport) -> HazardResult:
 
 
 @router.post("/advise", response_model=PathsAdviseResponse)
-def advise_paths(req: PathsAdviseRequest) -> PathsAdviseResponse:
+def advise_paths(
+    req: PathsAdviseRequest,
+    current_user: dict | None = Depends(get_optional_user),
+) -> PathsAdviseResponse:
     """Score circular paths for an inspected item and return guidance + copy."""
     item_row = db.get_item(req.item_id)
     if item_row is None:
         raise HTTPException(status_code=404, detail=f"Item '{req.item_id}' not found.")
+
+    item_owner = item_row.get("user_id")
+    if item_owner:
+        caller_id = current_user["id"] if isinstance(current_user, dict) else None
+        if caller_id != item_owner:
+            raise HTTPException(status_code=403, detail="You do not have access to this item.")
 
     report = ConditionReport.model_validate_json(item_row["condition_json"])
     hazard_res = _parse_hazard(item_row, report)
