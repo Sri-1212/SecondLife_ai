@@ -6,6 +6,7 @@ export {
   mockCreateListing,
   mockCreateOffer,
   mockGetImpact,
+  mockGetListing,
   mockListingOffers,
   mockMyListings,
   mockMyOffers,

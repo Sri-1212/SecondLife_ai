@@ -1,10 +1,20 @@
+import { mockMe } from './auth';
 import type {
   CreateListingPayload,
   CreateOfferPayload,
   ImpactSummary,
   Listing,
+  ListingPath,
   Offer,
+  OrgType,
+  User,
 } from '../types';
+
+const ORG_TYPE_TO_PATH: Record<OrgType, ListingPath> = {
+  ngo: 'donate',
+  recycler: 'recycle',
+  buyer: 'sell',
+};
 
 let mockListings: Listing[] = [
   {
@@ -39,6 +49,22 @@ let mockListings: Listing[] = [
     offers_count: 0,
     created_at: '2026-12-04T15:10:00Z',
   },
+  {
+    id: 'listing-demo-3',
+    user_id: 'user-other-citizen',
+    item_id: 'item-demo-3',
+    path: 'sell',
+    title: 'Solid teak study side table (minor scratch)',
+    description: 'Sturdy wooden side table suitable for polishing or resale.',
+    category: 'wooden_furniture',
+    condition_label: 'good',
+    city: 'Bengaluru',
+    price_expected_inr: 450,
+    status: 'open',
+    claimed_offer_id: null,
+    offers_count: 0,
+    created_at: '2026-12-05T09:00:00Z',
+  },
 ];
 
 let mockOffers: Offer[] = [
@@ -51,23 +77,35 @@ let mockOffers: Offer[] = [
     org_type: 'ngo',
     message: 'We can pick this up this weekend for our community reading corner.',
     offer_price_inr: null,
-    contact_note: null,
+    contact_note: 'Demo pickup desk: +91-00000-11111',
     status: 'pending',
     created_at: '2026-12-04T09:15:00Z',
   },
 ];
 
-export async function mockCreateListing(payload: CreateListingPayload): Promise<Listing> {
+async function requireMockUser(token: string | null): Promise<User> {
+  return mockMe(token);
+}
+
+export async function mockCreateListing(
+  payload: CreateListingPayload,
+  token: string | null,
+): Promise<Listing> {
+  const user = await requireMockUser(token);
+  if (user.role !== 'citizen' && user.role !== 'admin') {
+    throw new Error('Only citizens can publish listings.');
+  }
+
   const created: Listing = {
     id: `listing-${Date.now()}`,
-    user_id: 'user-citizen-demo',
+    user_id: user.id,
     item_id: payload.item_id,
     path: payload.path,
     title: payload.title,
     description: payload.description,
     category: 'household_item',
     condition_label: 'good',
-    city: 'Bengaluru',
+    city: user.city || 'Bengaluru',
     price_expected_inr: payload.price_expected_inr ?? null,
     status: 'open',
     claimed_offer_id: null,
@@ -78,32 +116,81 @@ export async function mockCreateListing(payload: CreateListingPayload): Promise<
   return created;
 }
 
-export async function mockMyListings(): Promise<Listing[]> {
-  return mockListings.filter((listing) => listing.user_id === 'user-citizen-demo');
+export async function mockMyListings(token: string | null): Promise<Listing[]> {
+  const user = await requireMockUser(token);
+  return mockListings.filter((listing) => listing.user_id === user.id);
 }
 
-export async function mockPartnerListings(city?: string): Promise<Listing[]> {
-  const normalizedCity = city?.trim().toLowerCase();
+export async function mockPartnerListings(
+  city?: string,
+  token?: string | null,
+): Promise<Listing[]> {
+  const user = await requireMockUser(token ?? null);
+  if (user.role !== 'partner') {
+    throw new Error('Partner account required.');
+  }
+  if (!user.verified) {
+    throw new Error('Your organisation is waiting for verification by the SecondLife team.');
+  }
+
+  const allowedPath = user.org_type ? ORG_TYPE_TO_PATH[user.org_type] : undefined;
+  const targetCity = (city?.trim() || user.city || '').toLowerCase();
+
   return mockListings
     .filter((listing) => {
       if (listing.status !== 'open') return false;
-      if (normalizedCity && listing.city.toLowerCase() !== normalizedCity) return false;
+      if (allowedPath && listing.path !== allowedPath) return false;
+      if (targetCity && listing.city.toLowerCase() !== targetCity) return false;
       return true;
     })
     .map(({ user_id: _omit, ...rest }) => rest);
 }
 
+export async function mockGetListing(
+  listingId: string,
+  token?: string | null,
+): Promise<Listing> {
+  const user = await requireMockUser(token ?? null);
+  const found = mockListings.find((listing) => listing.id === listingId);
+  if (!found) {
+    throw new Error('Listing not found.');
+  }
+  if (found.user_id === user.id) {
+    return found;
+  }
+  if (user.role === 'partner' && user.verified) {
+    const allowedPath = user.org_type ? ORG_TYPE_TO_PATH[user.org_type] : undefined;
+    if (
+      (!allowedPath || found.path === allowedPath) &&
+      found.city.toLowerCase() === user.city.toLowerCase()
+    ) {
+      const { user_id: _omit, ...anonymized } = found;
+      return anonymized;
+    }
+  }
+  throw new Error('You do not have permission to view this listing.');
+}
+
 export async function mockCreateOffer(
   listingId: string,
   payload: CreateOfferPayload,
+  token: string | null,
 ): Promise<Offer> {
+  const user = await requireMockUser(token);
+  if (user.role !== 'partner') {
+    throw new Error('Only partner accounts can send offers.');
+  }
+  if (!user.verified) {
+    throw new Error('Only verified partners can send offers.');
+  }
+
   const offer: Offer = {
     id: `offer-${Date.now()}`,
     listing_id: listingId,
-    partner_id: 'user-partner-verified-demo',
-    partner_name: 'Ravi Demo',
-    org_name: 'DEMO GreenCycle Hub',
-    org_type: 'recycler',
+    partner_id: user.id,
+    partner_name: user.name,
+    org_name: user.org_name || user.name,
+    org_type: user.org_type || 'recycler',
     message: payload.message,
     offer_price_inr: payload.offer_price_inr ?? null,
     contact_note: payload.contact_note,
@@ -178,17 +265,24 @@ export async function mockCompleteListing(listingId: string): Promise<Listing> {
   return mockListings.find((l) => l.id === listingId)!;
 }
 
-export async function mockMyOffers(): Promise<Offer[]> {
-  return mockOffers;
+export async function mockMyOffers(token?: string | null): Promise<Offer[]> {
+  const user = await requireMockUser(token ?? null);
+  return mockOffers.filter((offer) => offer.partner_id === user.id);
 }
 
 export async function mockGetImpact(): Promise<ImpactSummary> {
+  const completed = mockListings.filter((l) => l.status === 'completed');
+  const donated = 1 + completed.filter((l) => l.path === 'donate').length;
+  const sold = 1 + completed.filter((l) => l.path === 'sell').length;
+  const recycled = 1 + completed.filter((l) => l.path === 'recycle').length;
+  const extraValue = completed.reduce((sum, l) => sum + (l.price_expected_inr ?? 0), 0);
+
   return {
     plans_made: 3,
-    donated: 1,
-    sold: 1,
-    recycled: 1,
-    co2e_saved_kg_total: 8.6,
-    inr_value_total: 420,
+    donated,
+    sold,
+    recycled,
+    co2e_saved_kg_total: 8.6 + completed.length * 1.8,
+    inr_value_total: 420 + extraValue,
   };
 }

@@ -5,6 +5,7 @@ import {
   mockCreateListing,
   mockCreateOffer,
   mockGetImpact,
+  mockGetListing,
   mockListingOffers,
   mockLogin,
   mockMe,
@@ -476,7 +477,7 @@ export async function advisePaths(
 /** Publish a donate, sell, or recycle listing as a logged-in citizen. */
 export async function createListing(payload: CreateListingPayload): Promise<Listing> {
   if (USE_MOCK) {
-    return mockCreateListing(payload);
+    return mockCreateListing(payload, getAuthToken());
   }
   return requestJson<Listing>('/api/listings', {
     method: 'POST',
@@ -488,7 +489,7 @@ export async function createListing(payload: CreateListingPayload): Promise<List
 /** List the current citizen's published listings with offer counts. */
 export async function myListings(): Promise<Listing[]> {
   if (USE_MOCK) {
-    return mockMyListings();
+    return mockMyListings(getAuthToken());
   }
   const data = await requestJson<unknown>('/api/listings/mine');
   return unwrapList<Listing>(data, ['listings', 'items']);
@@ -497,11 +498,19 @@ export async function myListings(): Promise<Listing[]> {
 /** List open listings matching the verified partner's type and city. */
 export async function partnerListings(city?: string): Promise<Listing[]> {
   if (USE_MOCK) {
-    return mockPartnerListings(city);
+    return mockPartnerListings(city, getAuthToken());
   }
   const query = city && city.trim() ? `?${new URLSearchParams({ city: city.trim() }).toString()}` : '';
   const data = await requestJson<unknown>(`/api/listings${query}`);
   return unwrapList<Listing>(data, ['listings', 'items']);
+}
+
+/** Fetch a single listing detail (owner or eligible verified partner). */
+export async function getListing(listingId: string): Promise<Listing> {
+  if (USE_MOCK) {
+    return mockGetListing(listingId, getAuthToken());
+  }
+  return requestJson<Listing>(`/api/listings/${encodeURIComponent(listingId)}`);
 }
 
 /** Send an offer or pickup claim on an open listing as a verified partner. */
@@ -510,7 +519,7 @@ export async function createOffer(
   payload: CreateOfferPayload,
 ): Promise<Offer> {
   if (USE_MOCK) {
-    return mockCreateOffer(listingId, payload);
+    return mockCreateOffer(listingId, payload, getAuthToken());
   }
   return requestJson<Offer>(`/api/listings/${encodeURIComponent(listingId)}/offers`, {
     method: 'POST',
@@ -563,7 +572,7 @@ export async function completeListing(listingId: string): Promise<Listing> {
 /** List offers sent by the authenticated partner. */
 export async function myOffers(): Promise<Offer[]> {
   if (USE_MOCK) {
-    return mockMyOffers();
+    return mockMyOffers(getAuthToken());
   }
   const data = await requestJson<unknown>('/api/offers/mine');
   return unwrapList<Offer>(data, ['offers', 'items']);
@@ -573,6 +582,9 @@ export async function myOffers(): Promise<Offer[]> {
 export async function getImpact(sessionId?: string): Promise<ImpactSummary> {
   if (USE_MOCK) {
     return mockGetImpact();
+  }
+  if (getAuthToken() && !sessionId) {
+    return requestJson<ImpactSummary>('/api/impact');
   }
   const sid = sessionId || getSessionId();
   const query = new URLSearchParams({ session_id: sid });

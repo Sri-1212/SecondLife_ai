@@ -220,6 +220,8 @@ export interface PathDetails {
   suggested_title?: string;
   suggested_description?: string;
   stream?: string;
+  guidance?: string[];
+  hazard_guidance?: string[];
 }
 
 export interface PathResult {
