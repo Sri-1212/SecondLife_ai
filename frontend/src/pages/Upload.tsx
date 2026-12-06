@@ -3,6 +3,7 @@ import type { ChangeEvent, DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { analyze, ApiError, toFriendlyError } from '../api';
 import type { FriendlyErrorInfo } from '../api';
+import { CameraCapture } from '../components/CameraCapture';
 import { ConditionCard } from '../components/ConditionCard';
 import { ErrorState } from '../components/ErrorState';
 import { SafetyBanner } from '../components/SafetyBanner';
@@ -60,6 +61,10 @@ function isSupportedImageFile(file: File): boolean {
   return ALLOWED_EXTENSIONS.test(file.name);
 }
 
+function isPhoneDevice(): boolean {
+  return navigator.maxTouchPoints > 0 && window.innerWidth < 768;
+}
+
 /** Photo upload, camera capture, and AI condition inspection page. */
 export function Upload() {
   const navigate = useNavigate();
@@ -82,6 +87,7 @@ export function Upload() {
 
   const [isDragging, setIsDragging] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [showSamples, setShowSamples] = useState(false);
   const [loadingSampleId, setLoadingSampleId] = useState<string | null>(null);
   const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
@@ -226,6 +232,19 @@ export function Upload() {
     setShowSamples(false);
   }
 
+  function handleTakePhotoClick() {
+    if (isPhoneDevice()) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    setIsCameraOpen(true);
+  }
+
+  function handleCameraCapture(file: File) {
+    handleSelectFile(file);
+    setIsCameraOpen(false);
+  }
+
   const hasAnalysis = Boolean(condition && hazard);
   const isBlocked = hazard?.level === 'block';
 
@@ -254,7 +273,7 @@ export function Upload() {
         <input
           ref={cameraInputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/*"
           capture="environment"
           onChange={onFileInputChange}
           className="hidden"
@@ -306,7 +325,7 @@ export function Upload() {
               </button>
               <button
                 type="button"
-                onClick={() => cameraInputRef.current?.click()}
+                onClick={handleTakePhotoClick}
                 className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-xl border border-emerald-700 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 active:scale-[0.99]"
               >
                 Take Photo
@@ -344,7 +363,7 @@ export function Upload() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={handleTakePhotoClick}
                   disabled={isAnalyzing}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
                 >
@@ -510,6 +529,17 @@ export function Upload() {
             {isBlocked ? 'See Safe Recycling Options →' : 'Choose your path →'}
           </button>
         </div>
+      )}
+
+      {isCameraOpen && (
+        <CameraCapture
+          onCapture={handleCameraCapture}
+          onClose={() => setIsCameraOpen(false)}
+          onFallbackUpload={() => {
+            setIsCameraOpen(false);
+            cameraInputRef.current?.click();
+          }}
+        />
       )}
     </div>
   );
