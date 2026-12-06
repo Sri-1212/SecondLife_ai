@@ -14,6 +14,8 @@ import { Impact } from './pages/Impact';
 import { Login } from './pages/Login';
 import { MyListings } from './pages/MyListings';
 import { PartnerDashboard } from './pages/PartnerDashboard';
+import { PathDetail } from './pages/PathDetail';
+import { Paths } from './pages/Paths';
 import { PlanView } from './pages/PlanView';
 import { Profile } from './pages/Profile';
 import { Register } from './pages/Register';
@@ -34,6 +36,10 @@ function App() {
                 <ErrorBoundary>
                   <Routes>
                     <Route path="/" element={<Upload />} />
+                    <Route path="/paths" element={<Paths />} />
+                    <Route path="/paths/donate" element={<PathDetail pathType="donate" />} />
+                    <Route path="/paths/sell" element={<PathDetail pathType="sell" />} />
+                    <Route path="/paths/recycle" element={<PathDetail pathType="recycle" />} />
                     <Route path="/profile" element={<Profile />} />
                     <Route path="/results" element={<Results />} />
                     <Route path="/plan" element={<PlanView />} />

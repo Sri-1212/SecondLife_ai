@@ -96,6 +96,21 @@ export async function mockCreateListing(
     throw new Error('Only citizens can publish listings.');
   }
 
+  const itemKey = payload.item_id.toLowerCase();
+  if ((itemKey.includes('block') || itemKey.includes('hazard')) && payload.path !== 'recycle') {
+    throw new Error('Hazardous items cannot be donated or sold. Only safe recycling is allowed.');
+  }
+
+  const category = itemKey.includes('glass')
+    ? 'glassware'
+    : itemKey.includes('plastic') || itemKey.includes('bottle')
+      ? 'plastic'
+      : itemKey.includes('block') || itemKey.includes('hazard')
+        ? 'electronics'
+        : 'wood';
+
+  const condition_label = itemKey.includes('block') || itemKey.includes('hazard') ? 'poor' : 'good';
+
   const created: Listing = {
     id: `listing-${Date.now()}`,
     user_id: user.id,
@@ -103,8 +118,8 @@ export async function mockCreateListing(
     path: payload.path,
     title: payload.title,
     description: payload.description,
-    category: 'household_item',
-    condition_label: 'good',
+    category,
+    condition_label,
     city: user.city || 'Bengaluru',
     price_expected_inr: payload.price_expected_inr ?? null,
     status: 'open',

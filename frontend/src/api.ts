@@ -1,19 +1,25 @@
 import {
   mockAcceptOffer,
   mockAdvisePaths,
+  mockAnalyze,
   mockCompleteListing,
   mockCreateListing,
   mockCreateOffer,
+  mockGetHistory,
+  mockGetIdeas,
   mockGetImpact,
   mockGetListing,
+  mockGetPlan,
   mockListingOffers,
   mockLogin,
   mockMe,
   mockMyListings,
   mockMyOffers,
   mockPartnerListings,
+  mockRefine,
   mockRegister,
   mockRejectOffer,
+  mockSendFeedback,
 } from './mock';
 import type {
   AnalyzeResponse,
@@ -331,9 +337,13 @@ function unwrapList<T>(payload: unknown, keys: string[]): T[] {
 
 /** Upload an object photo for condition inspection and hazard screening. */
 export async function analyze(file: File, sessionId?: string): Promise<AnalyzeResponse> {
+  const activeSession = sessionId || getSessionId();
+  if (USE_MOCK) {
+    return mockAnalyze(file, activeSession);
+  }
   const formData = new FormData();
   formData.append('image', file);
-  formData.append('session_id', sessionId || getSessionId());
+  formData.append('session_id', activeSession);
 
   return requestJson<AnalyzeResponse>('/api/analyze', {
     method: 'POST',
@@ -343,6 +353,9 @@ export async function analyze(file: File, sessionId?: string): Promise<AnalyzeRe
 
 /** Request PFAR-ranked upcycling and reuse ideas for an inspected item. */
 export async function getIdeas(itemId: string, profile: UserProfile): Promise<IdeasResponse> {
+  if (USE_MOCK) {
+    return mockGetIdeas(itemId, profile);
+  }
   return requestJson<IdeasResponse>('/api/ideas', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -360,6 +373,9 @@ export async function getPlan(
   profile: UserProfile,
   language = 'en',
 ): Promise<Plan> {
+  if (USE_MOCK) {
+    return mockGetPlan(itemId, ideaId, profile);
+  }
   return requestJson<Plan>('/api/plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -379,6 +395,9 @@ export async function refine(
   profile: UserProfile,
   sessionId?: string,
 ): Promise<RefineResponse> {
+  if (USE_MOCK) {
+    return mockRefine(itemId, message, profile);
+  }
   return requestJson<RefineResponse>('/api/refine', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -400,6 +419,9 @@ export async function sendFeedback(
   built = false,
   sessionId?: string,
 ): Promise<FeedbackResponse> {
+  if (USE_MOCK) {
+    return mockSendFeedback();
+  }
   return requestJson<FeedbackResponse>('/api/feedback', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -416,6 +438,9 @@ export async function sendFeedback(
 
 /** Fetch past analyzed items and plans for the current session. */
 export async function getHistory(sessionId: string): Promise<HistoryResponse> {
+  if (USE_MOCK) {
+    return mockGetHistory(sessionId);
+  }
   const query = new URLSearchParams({ session_id: sessionId });
   return requestJson<HistoryResponse>(`/api/history?${query.toString()}`);
 }

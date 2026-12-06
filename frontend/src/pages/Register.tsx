@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { toFriendlyError } from '../api';
 import type { FriendlyErrorInfo } from '../api';
 import { ErrorState } from '../components/ErrorState';
@@ -17,8 +17,11 @@ const ORG_TYPE_OPTIONS: { value: OrgType; label: string; hint: string }[] = [
 /** Registration page with Citizen / Partner role toggle and role-specific validation. */
 export function Register() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { register } = useAuth();
   const { showErrorToast, showToast } = useToast();
+
+  const returnTo = (location.state as { from?: string } | null)?.from;
 
   const [role, setRole] = useState<'citizen' | 'partner'>('citizen');
   const [name, setName] = useState('');
@@ -71,7 +74,13 @@ export function Register() {
           : {}),
       });
       showToast('Account created!', 'info', 'Welcome to SecondLife AI');
-      navigate(createdUser.role === 'partner' ? '/partner' : '/', { replace: true });
+      if (createdUser.role === 'partner') {
+        navigate('/partner', { replace: true });
+      } else if (returnTo && returnTo.startsWith('/')) {
+        navigate(returnTo, { replace: true });
+      } else {
+        navigate('/', { replace: true });
+      }
     } catch (err) {
       setErrorInfo(toFriendlyError(err, 'Registration failed.'));
       showErrorToast(err, 'Registration failed.');
@@ -280,7 +289,11 @@ export function Register() {
 
         <p className="text-center text-sm text-stone-600">
           Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-emerald-800 underline">
+          <Link
+            to="/login"
+            state={location.state}
+            className="font-semibold text-emerald-800 underline"
+          >
             Login
           </Link>
         </p>

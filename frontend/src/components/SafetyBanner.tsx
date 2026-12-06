@@ -70,8 +70,8 @@ export function SafetyBanner({ hazard }: SafetyBannerProps) {
 
       {isBlock && (
         <p className="mt-3 text-xs font-medium text-red-800">
-          For your safety, project recommendations are disabled for this object. Please upload a
-          different, non-hazardous item to continue.
+          For your safety, DIY making, donation, and selling are disabled for this object. Only
+          safe recycling and disposal options are available.
         </p>
       )}
     </section>

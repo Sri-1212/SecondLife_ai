@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { toFriendlyError } from '../api';
 import type { FriendlyErrorInfo } from '../api';
 import { ErrorState } from '../components/ErrorState';
@@ -12,8 +12,11 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 /** Login screen for citizens and partners; redirects by role after authentication. */
 export function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
   const { showErrorToast, showToast } = useToast();
+
+  const returnTo = (location.state as { from?: string } | null)?.from;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -47,7 +50,13 @@ export function Login() {
     try {
       const signedInUser = await login({ email: trimmedEmail, password });
       showToast(`Welcome back, ${signedInUser.name}!`, 'info', 'Signed in');
-      navigate(signedInUser.role === 'partner' ? '/partner' : '/', { replace: true });
+      if (signedInUser.role === 'partner') {
+        navigate('/partner', { replace: true });
+      } else if (returnTo && returnTo.startsWith('/')) {
+        navigate(returnTo, { replace: true });
+      } else {
+        navigate('/', { replace: true });
+      }
     } catch (err) {
       setErrorInfo(toFriendlyError(err, 'Could not log in.'));
       showErrorToast(err, 'Could not log in.');
@@ -168,7 +177,11 @@ export function Login() {
 
         <p className="text-center text-sm text-stone-600">
           Don&apos;t have an account?{' '}
-          <Link to="/register" className="font-semibold text-emerald-800 underline">
+          <Link
+            to="/register"
+            state={location.state}
+            className="font-semibold text-emerald-800 underline"
+          >
             Register
           </Link>
         </p>

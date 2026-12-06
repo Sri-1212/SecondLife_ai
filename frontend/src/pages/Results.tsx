@@ -108,14 +108,22 @@ export function Results() {
         </div>
 
         {itemId && (
-          <button
-            type="button"
-            onClick={handleRefreshIdeas}
-            disabled={isLoading}
-            className="inline-flex min-h-[44px] items-center rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60"
-          >
-            {isLoading ? 'Refreshing...' : 'Refresh ideas'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/paths"
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-100"
+            >
+              Not sure? See all options
+            </Link>
+            <button
+              type="button"
+              onClick={handleRefreshIdeas}
+              disabled={isLoading}
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:opacity-60"
+            >
+              {isLoading ? 'Refreshing...' : 'Refresh ideas'}
+            </button>
+          </div>
         )}
       </div>
 
