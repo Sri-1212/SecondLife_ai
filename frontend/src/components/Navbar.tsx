@@ -9,6 +9,7 @@ interface NavLinkDef {
 
 const LOGGED_OUT_LINKS: NavLinkDef[] = [
   { to: '/', label: 'Home', end: true },
+  { to: '/market', label: 'Marketplace' },
   { to: '/about', label: 'About' },
   { to: '/login', label: 'Login' },
   { to: '/register', label: 'Register' },
@@ -16,11 +17,13 @@ const LOGGED_OUT_LINKS: NavLinkDef[] = [
 
 const CITIZEN_LINKS: NavLinkDef[] = [
   { to: '/', label: 'Home', end: true },
+  { to: '/market', label: 'Marketplace' },
   { to: '/my-listings', label: 'My listings' },
   { to: '/impact', label: 'Impact' },
 ];
 
 const PARTNER_LINKS: NavLinkDef[] = [
+  { to: '/market', label: 'Marketplace' },
   { to: '/partner', label: 'Partner dashboard' },
 ];
 

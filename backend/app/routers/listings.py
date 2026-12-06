@@ -1,13 +1,17 @@
 """Listings and partner offers router for Phase 2 (donate, sell, recycle)."""
 
+from pathlib import Path
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app import db, paths
 from app.agents import hazard
-from app.auth import get_current_user, require_role, require_verified_partner
+from app.auth import get_current_user, get_optional_user, require_role, require_verified_partner
+from app.routers import api as api_router
 from app.schemas import ConditionReport, HazardResult
 
 router = APIRouter(prefix="/api", tags=["listings"])
@@ -17,6 +21,16 @@ ORG_TYPE_TO_PATH: dict[str, str] = {
     "recycler": "recycle",
     "buyer": "sell",
 }
+
+
+def _first_name_from_email(email: str | None) -> str:
+    """Derive a safe first-name label without exposing email or surname."""
+    if not email or "@" not in email:
+        return "Citizen"
+    local = email.split("@", 1)[0].strip()
+    token = re.split(r"[._\-+\s]+", local)[0] if local else ""
+    token = re.sub(r"\d+$", "", token).strip()
+    return token.capitalize() if token else "Citizen"
 
 
 def _strip_text(value: object) -> object:
@@ -91,7 +105,8 @@ class OwnerOfferOut(BaseModel):
 
     id: str
     listing_id: str
-    partner_id: str
+    partner_id: str | None = None
+    buyer_first_name: str | None = None
     partner_org_name: str | None = None
     partner_org_type: str | None = None
     partner_city: str | None = None
@@ -183,7 +198,12 @@ def _to_owner_offer(row: dict) -> OwnerOfferOut:
     return OwnerOfferOut(
         id=row["id"],
         listing_id=row["listing_id"],
-        partner_id=row["partner_id"],
+        partner_id=row.get("partner_id"),
+        buyer_first_name=(
+            _first_name_from_email(row.get("buyer_email"))
+            if row.get("buyer_user_id")
+            else None
+        ),
         partner_org_name=row.get("partner_org_name"),
         partner_org_type=row.get("partner_org_type"),
         partner_city=row.get("partner_city"),
@@ -303,6 +323,51 @@ def get_listing_detail(
     return _to_partner_listing(row)
 
 
+@router.get("/listings/{listing_id}/image")
+def get_listing_image(
+    listing_id: str,
+    current_user: dict | None = Depends(get_optional_user),
+) -> FileResponse:
+    """Serve the item's image only for open, visible, safe sell listings or the listing owner."""
+    listing = db.get_listing(listing_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="Image not found.")
+
+    is_owner = current_user is not None and listing["user_id"] == current_user["id"]
+    item_row = db.get_item(listing["item_id"])
+    if item_row is None:
+        raise HTTPException(status_code=404, detail="Image not found.")
+
+    if not is_owner:
+        is_open_visible_sell = (
+            listing.get("path") == "sell"
+            and listing.get("status") == "open"
+            and int(listing.get("hidden") or 0) == 0
+        )
+        if not is_open_visible_sell:
+            raise HTTPException(status_code=404, detail="Image not found.")
+
+        try:
+            report = ConditionReport.model_validate_json(item_row["condition_json"])
+            if _parse_hazard(item_row, report).level == "block":
+                raise HTTPException(status_code=404, detail="Image not found.")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=404, detail="Image not found.") from exc
+
+    raw_path = (item_row.get("image_path") or "").strip()
+    if not raw_path:
+        raise HTTPException(status_code=404, detail="Image not found.")
+
+    uploads_root = Path(api_router.UPLOADS_DIR).resolve()
+    file_path = (uploads_root / Path(raw_path).name).resolve()
+    if not file_path.is_relative_to(uploads_root) or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Image not found.")
+
+    return FileResponse(file_path)
+
+
 @router.post(
     "/listings/{listing_id}/offers",
     response_model=PartnerOfferOut,
@@ -387,10 +452,14 @@ def complete_listing(
 
 @router.get("/offers/mine", response_model=list[PartnerOfferOut])
 def my_offers(
-    current_user: dict = Depends(require_verified_partner),
+    current_user: dict = Depends(get_current_user),
 ) -> list[PartnerOfferOut]:
-    """Verified partner views all offers they have submitted."""
-    rows = db.get_offers_by_partner(current_user["id"])
+    """Verified partners and citizens view offers / buy requests they have submitted."""
+    if current_user["role"] == "partner":
+        verified_partner = require_verified_partner(current_user)
+        rows = db.get_offers_by_partner(verified_partner["id"])
+    else:
+        rows = db.get_offers_by_buyer(current_user["id"])
     return [_to_partner_offer(row) for row in rows]
 
 

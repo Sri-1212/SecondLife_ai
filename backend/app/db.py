@@ -17,6 +17,49 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+def _rebuild_offers_table(conn: sqlite3.Connection, has_buyer_user_id: bool) -> None:
+    """Rebuild offers table so partner_id is nullable while preserving rows and indexes."""
+    existing_indexes = [
+        row["sql"]
+        for row in conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'offers' AND sql IS NOT NULL"
+        ).fetchall()
+    ]
+    conn.execute("DROP TABLE IF EXISTS offers_new")
+    conn.execute(
+        """
+        CREATE TABLE offers_new (
+            id TEXT PRIMARY KEY,
+            listing_id TEXT NOT NULL,
+            partner_id TEXT,
+            buyer_user_id TEXT,
+            message TEXT NOT NULL DEFAULT '',
+            offer_price_inr REAL,
+            contact_note TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    buyer_expr = "buyer_user_id" if has_buyer_user_id else "NULL"
+    conn.execute(
+        f"""
+        INSERT INTO offers_new (
+            id, listing_id, partner_id, buyer_user_id, message,
+            offer_price_inr, contact_note, status, created_at
+        )
+        SELECT
+            id, listing_id, partner_id, {buyer_expr}, message,
+            offer_price_inr, contact_note, status, created_at
+        FROM offers
+        """
+    )
+    conn.execute("DROP TABLE offers")
+    conn.execute("ALTER TABLE offers_new RENAME TO offers")
+    for index_sql in existing_indexes:
+        conn.execute(index_sql)
+
+
 def init_db() -> None:
     """Create all SecondLife AI SQLite tables if they do not exist."""
     with get_connection() as conn:
@@ -105,17 +148,27 @@ def init_db() -> None:
                 price_expected_inr REAL,
                 co2e_saved_kg REAL NOT NULL DEFAULT 0.0,
                 status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'claimed', 'completed', 'cancelled')),
+                hidden INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
             CREATE TABLE IF NOT EXISTS offers (
                 id TEXT PRIMARY KEY,
                 listing_id TEXT NOT NULL,
-                partner_id TEXT NOT NULL,
+                partner_id TEXT,
+                buyer_user_id TEXT,
                 message TEXT NOT NULL DEFAULT '',
                 offer_price_inr REAL,
                 contact_note TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS reports (
+                id TEXT PRIMARY KEY,
+                listing_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             """
@@ -134,6 +187,19 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE listings ADD COLUMN co2e_saved_kg REAL DEFAULT 0.0"
             )
+        if "hidden" not in listing_cols:
+            conn.execute(
+                "ALTER TABLE listings ADD COLUMN hidden INTEGER DEFAULT 0"
+            )
+
+        offer_info = conn.execute("PRAGMA table_info(offers)").fetchall()
+        offer_cols = {row["name"] for row in offer_info}
+        partner_col = next((row for row in offer_info if row["name"] == "partner_id"), None)
+        if partner_col is not None and int(partner_col["notnull"] or 0) == 1:
+            # SQLite cannot drop NOT NULL via ALTER TABLE; rebuild offers safely.
+            _rebuild_offers_table(conn, has_buyer_user_id=("buyer_user_id" in offer_cols))
+        elif "buyer_user_id" not in offer_cols:
+            conn.execute("ALTER TABLE offers ADD COLUMN buyer_user_id TEXT")
         idea_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(ideas)").fetchall()
         }
@@ -417,8 +483,42 @@ def create_offer(
     return created
 
 
+def has_any_buy_request(listing_id: str, buyer_user_id: str) -> bool:
+    """Return True if this citizen already sent a buy request on the listing."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM offers WHERE listing_id = ? AND buyer_user_id = ? LIMIT 1",
+            (listing_id, buyer_user_id),
+        ).fetchone()
+    return row is not None
+
+
+def create_buy_request(
+    listing_id: str,
+    buyer_user_id: str,
+    message: str,
+    offer_price_inr: float | None = None,
+    contact_note: str = "",
+) -> dict:
+    """Insert a pending citizen buy request on a listing and return the stored offer."""
+    offer_id = str(uuid.uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO offers (
+                id, listing_id, partner_id, buyer_user_id, message, offer_price_inr, contact_note, status
+            )
+            VALUES (?, ?, NULL, ?, ?, ?, ?, 'pending')
+            """,
+            (offer_id, listing_id, buyer_user_id, message, offer_price_inr, contact_note),
+        )
+    created = get_offer(offer_id)
+    assert created is not None
+    return created
+
+
 def get_offer(offer_id: str) -> dict | None:
-    """Fetch an offer joined with partner organisation info and listing info."""
+    """Fetch an offer joined with partner/buyer info and listing info."""
     with get_connection() as conn:
         row = conn.execute(
             """
@@ -427,12 +527,14 @@ def get_offer(offer_id: str) -> dict | None:
                 u.org_name AS partner_org_name,
                 u.org_type AS partner_org_type,
                 u.city AS partner_city,
+                b.email AS buyer_email,
                 l.title AS listing_title,
                 l.path AS listing_path,
                 l.city AS listing_city,
                 l.status AS listing_status
             FROM offers o
             LEFT JOIN users u ON o.partner_id = u.id
+            LEFT JOIN users b ON o.buyer_user_id = b.id
             LEFT JOIN listings l ON o.listing_id = l.id
             WHERE o.id = ?
             """,
@@ -442,7 +544,7 @@ def get_offer(offer_id: str) -> dict | None:
 
 
 def get_offers_for_listing(listing_id: str) -> list[dict]:
-    """Fetch all offers on a listing with partner organisation details."""
+    """Fetch all offers on a listing with partner organisation or buyer email details."""
     with get_connection() as conn:
         rows = conn.execute(
             """
@@ -450,9 +552,11 @@ def get_offers_for_listing(listing_id: str) -> list[dict]:
                 o.*,
                 u.org_name AS partner_org_name,
                 u.org_type AS partner_org_type,
-                u.city AS partner_city
+                u.city AS partner_city,
+                b.email AS buyer_email
             FROM offers o
             LEFT JOIN users u ON o.partner_id = u.id
+            LEFT JOIN users b ON o.buyer_user_id = b.id
             WHERE o.listing_id = ?
             ORDER BY o.created_at DESC, o.rowid DESC
             """,
@@ -478,6 +582,27 @@ def get_offers_by_partner(partner_id: str) -> list[dict]:
             ORDER BY o.created_at DESC, o.rowid DESC
             """,
             (partner_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_offers_by_buyer(buyer_user_id: str) -> list[dict]:
+    """Fetch all buy requests submitted by a citizen, newest first."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                o.*,
+                l.title AS listing_title,
+                l.path AS listing_path,
+                l.city AS listing_city,
+                l.status AS listing_status
+            FROM offers o
+            LEFT JOIN listings l ON o.listing_id = l.id
+            WHERE o.buyer_user_id = ?
+            ORDER BY o.created_at DESC, o.rowid DESC
+            """,
+            (buyer_user_id,),
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -924,3 +1049,110 @@ def get_llm_metrics() -> dict:
         "agents": agents,
         "avg_latency_ms": {item["agent"]: item["avg_latency_ms"] for item in agents},
     }
+
+
+def get_open_market_listings(exclude_user_id: str | None = None) -> list[dict]:
+    """Fetch open, unhidden sell listings joined with item condition/hazard and seller email."""
+    sql = """
+        SELECT
+            l.id,
+            l.user_id,
+            l.item_id,
+            l.path,
+            l.title,
+            l.description,
+            l.city,
+            l.price_expected_inr,
+            l.status,
+            l.hidden,
+            l.created_at,
+            i.condition_json AS condition_json,
+            i.hazard_json AS hazard_json,
+            u.email AS seller_email
+        FROM listings l
+        LEFT JOIN items i ON l.item_id = i.id
+        LEFT JOIN users u ON l.user_id = u.id
+        WHERE l.path = 'sell'
+          AND l.status = 'open'
+          AND COALESCE(l.hidden, 0) = 0
+    """
+    params: list[object] = []
+    if exclude_user_id:
+        sql += " AND l.user_id != ?"
+        params.append(exclude_user_id)
+    sql += " ORDER BY l.created_at DESC, l.rowid DESC"
+
+    with get_connection() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_open_market_listing(listing_id: str) -> dict | None:
+    """Fetch a single open, unhidden sell listing by ID for the public marketplace."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                l.id,
+                l.user_id,
+                l.item_id,
+                l.path,
+                l.title,
+                l.description,
+                l.city,
+                l.price_expected_inr,
+                l.status,
+                l.hidden,
+                l.created_at,
+                i.condition_json AS condition_json,
+                i.hazard_json AS hazard_json,
+                u.email AS seller_email
+            FROM listings l
+            LEFT JOIN items i ON l.item_id = i.id
+            LEFT JOIN users u ON l.user_id = u.id
+            WHERE l.id = ?
+              AND l.path = 'sell'
+              AND l.status = 'open'
+              AND COALESCE(l.hidden, 0) = 0
+            """,
+            (listing_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def has_user_reported_listing(listing_id: str, user_id: str) -> bool:
+    """Return True if this user has already reported the listing."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM reports WHERE listing_id = ? AND user_id = ? LIMIT 1",
+            (listing_id, user_id),
+        ).fetchone()
+    return row is not None
+
+
+def create_report(listing_id: str, user_id: str, reason: str) -> int:
+    """Insert a listing report and return the updated total report count for that listing."""
+    report_id = str(uuid.uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO reports (id, listing_id, user_id, reason)
+            VALUES (?, ?, ?, ?)
+            """,
+            (report_id, listing_id, user_id, reason),
+        )
+        row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM reports WHERE listing_id = ?",
+            (listing_id,),
+        ).fetchone()
+        total = int(row["cnt"] or 0) if row else 0
+        if total >= 3:
+            conn.execute("UPDATE listings SET hidden = 1 WHERE id = ?", (listing_id,))
+    return total
+
+
+def unhide_listing(listing_id: str) -> bool:
+    """Restore a hidden listing's visibility (hidden = 0). Returns True if listing exists."""
+    with get_connection() as conn:
+        cur = conn.execute("UPDATE listings SET hidden = 0 WHERE id = ?", (listing_id,))
+    return cur.rowcount > 0

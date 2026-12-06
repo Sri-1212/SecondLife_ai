@@ -12,6 +12,8 @@ import { About } from './pages/About';
 import { History } from './pages/History';
 import { Impact } from './pages/Impact';
 import { Login } from './pages/Login';
+import { Market } from './pages/Market';
+import { MarketDetail } from './pages/MarketDetail';
 import { MyListings } from './pages/MyListings';
 import { PartnerDashboard } from './pages/PartnerDashboard';
 import { PathDetail } from './pages/PathDetail';
@@ -45,6 +47,8 @@ function App() {
                     <Route path="/plan" element={<PlanView />} />
                     <Route path="/history" element={<History />} />
                     <Route path="/about" element={<About />} />
+                    <Route path="/market" element={<Market />} />
+                    <Route path="/market/:id" element={<MarketDetail />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
                     <Route path="/impact" element={<Impact />} />

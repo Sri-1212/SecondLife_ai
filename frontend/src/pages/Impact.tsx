@@ -78,6 +78,12 @@ export function Impact() {
       caption: 'Completed resales to local buyers and refurbishing partners.',
     },
     {
+      key: 'marketplace',
+      label: 'Marketplace',
+      value: `${impact?.sold ?? 0} sold`,
+      caption: 'Items kept in local use through citizen-to-citizen and partner sales.',
+    },
+    {
       key: 'recycled',
       label: 'Recycled',
       value: String(impact?.recycled ?? 0),
