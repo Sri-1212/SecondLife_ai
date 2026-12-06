@@ -1,3 +1,4 @@
+import { ApiError } from '../errors';
 import type { AuthResponse, LoginPayload, RegisterPayload, User } from '../types';
 
 const MOCK_USERS_STORAGE_KEY = 'secondlife_mock_users_v1';
@@ -128,7 +129,7 @@ export async function mockLogin(payload: LoginPayload): Promise<AuthResponse> {
 
 export async function mockMe(token: string | null): Promise<User> {
   if (!token) {
-    throw new Error('Authentication required.');
+    throw new ApiError('Authentication required.', 'unauthorized', 401);
   }
   const userId = token.startsWith(MOCK_TOKEN_PREFIX)
     ? token.slice(MOCK_TOKEN_PREFIX.length)
@@ -136,7 +137,7 @@ export async function mockMe(token: string | null): Promise<User> {
   const users = loadMockUsers();
   const found = users.find((entry) => entry.user.id === userId);
   if (!found) {
-    throw new Error('Session expired. Please log in again.');
+    throw new ApiError('Session expired. Please log in again.', 'unauthorized', 401);
   }
   return found.user;
 }

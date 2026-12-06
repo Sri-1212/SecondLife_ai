@@ -1,3 +1,4 @@
+import { ApiError } from '../errors';
 import { mockMe } from './auth';
 import type {
   CreateListingPayload,
@@ -77,7 +78,7 @@ let mockOffers: Offer[] = [
     org_type: 'ngo',
     message: 'We can pick this up this weekend for our community reading corner.',
     offer_price_inr: null,
-    contact_note: 'Demo pickup desk: +91-00000-11111',
+    contact_note: 'Demo pickup desk: +91-00000-11111 (Sat 10 AM–1 PM)',
     status: 'pending',
     created_at: '2026-12-04T09:15:00Z',
   },
@@ -93,12 +94,16 @@ export async function mockCreateListing(
 ): Promise<Listing> {
   const user = await requireMockUser(token);
   if (user.role !== 'citizen' && user.role !== 'admin') {
-    throw new Error('Only citizens can publish listings.');
+    throw new ApiError('Only citizens can publish listings.', 'forbidden', 403);
   }
 
   const itemKey = payload.item_id.toLowerCase();
   if ((itemKey.includes('block') || itemKey.includes('hazard')) && payload.path !== 'recycle') {
-    throw new Error('Hazardous items cannot be donated or sold. Only safe recycling is allowed.');
+    throw new ApiError(
+      'Hazardous items cannot be donated or sold. Only safe recycling is allowed.',
+      'bad_request',
+      400,
+    );
   }
 
   const category = itemKey.includes('glass')
@@ -142,10 +147,14 @@ export async function mockPartnerListings(
 ): Promise<Listing[]> {
   const user = await requireMockUser(token ?? null);
   if (user.role !== 'partner') {
-    throw new Error('Partner account required.');
+    throw new ApiError('Partner account required.', 'forbidden', 403);
   }
   if (!user.verified) {
-    throw new Error('Your organisation is waiting for verification by the SecondLife team.');
+    throw new ApiError(
+      'Your organisation is waiting for verification by the SecondLife team.',
+      'forbidden',
+      403,
+    );
   }
 
   const allowedPath = user.org_type ? ORG_TYPE_TO_PATH[user.org_type] : undefined;
@@ -168,7 +177,7 @@ export async function mockGetListing(
   const user = await requireMockUser(token ?? null);
   const found = mockListings.find((listing) => listing.id === listingId);
   if (!found) {
-    throw new Error('Listing not found.');
+    throw new ApiError('Listing not found.', 'not_found', 404);
   }
   if (found.user_id === user.id) {
     return found;
@@ -183,7 +192,7 @@ export async function mockGetListing(
       return anonymized;
     }
   }
-  throw new Error('You do not have permission to view this listing.');
+  throw new ApiError('You do not have permission to view this listing.', 'forbidden', 403);
 }
 
 export async function mockCreateOffer(
@@ -193,15 +202,33 @@ export async function mockCreateOffer(
 ): Promise<Offer> {
   const user = await requireMockUser(token);
   if (user.role !== 'partner') {
-    throw new Error('Only partner accounts can send offers.');
+    throw new ApiError('Only partner accounts can send offers.', 'forbidden', 403);
   }
   if (!user.verified) {
-    throw new Error('Only verified partners can send offers.');
+    throw new ApiError('Only verified partners can send offers.', 'forbidden', 403);
+  }
+
+  const listing = mockListings.find((l) => l.id === listingId);
+  if (!listing) {
+    throw new ApiError('Listing not found.', 'not_found', 404);
+  }
+  if (listing.status !== 'open') {
+    throw new ApiError('This listing is no longer open for offers.', 'conflict', 409);
+  }
+
+  const duplicate = mockOffers.find(
+    (o) => o.listing_id === listingId && o.partner_id === user.id && o.status === 'pending',
+  );
+  if (duplicate) {
+    throw new ApiError('You already have a pending offer on this listing.', 'conflict', 409);
   }
 
   const offer: Offer = {
     id: `offer-${Date.now()}`,
     listing_id: listingId,
+    listing_title: listing.title,
+    listing_path: listing.path,
+    city: listing.city,
     partner_id: user.id,
     partner_name: user.name,
     org_name: user.org_name || user.name,
@@ -236,7 +263,10 @@ export async function mockListingOffers(listingId: string): Promise<Offer[]> {
 export async function mockAcceptOffer(offerId: string): Promise<Offer> {
   const target = mockOffers.find((o) => o.id === offerId);
   if (!target) {
-    throw new Error('Offer not found.');
+    throw new ApiError('Offer not found.', 'not_found', 404);
+  }
+  if (target.status !== 'pending') {
+    throw new ApiError('Only pending offers can be accepted.', 'conflict', 409);
   }
 
   mockOffers = mockOffers.map((o) => {
@@ -263,7 +293,10 @@ export async function mockAcceptOffer(offerId: string): Promise<Offer> {
 export async function mockRejectOffer(offerId: string): Promise<Offer> {
   const target = mockOffers.find((o) => o.id === offerId);
   if (!target) {
-    throw new Error('Offer not found.');
+    throw new ApiError('Offer not found.', 'not_found', 404);
+  }
+  if (target.status !== 'pending') {
+    throw new ApiError('Only pending offers can be rejected.', 'conflict', 409);
   }
   mockOffers = mockOffers.map((o) => (o.id === offerId ? { ...o, status: 'rejected' } : o));
   return mockOffers.find((o) => o.id === offerId)!;
@@ -272,7 +305,10 @@ export async function mockRejectOffer(offerId: string): Promise<Offer> {
 export async function mockCompleteListing(listingId: string): Promise<Listing> {
   const target = mockListings.find((l) => l.id === listingId);
   if (!target) {
-    throw new Error('Listing not found.');
+    throw new ApiError('Listing not found.', 'not_found', 404);
+  }
+  if (target.status !== 'claimed') {
+    throw new ApiError('Only claimed listings can be marked completed.', 'conflict', 409);
   }
   mockListings = mockListings.map((l) =>
     l.id === listingId ? { ...l, status: 'completed' } : l,
@@ -282,7 +318,17 @@ export async function mockCompleteListing(listingId: string): Promise<Listing> {
 
 export async function mockMyOffers(token?: string | null): Promise<Offer[]> {
   const user = await requireMockUser(token ?? null);
-  return mockOffers.filter((offer) => offer.partner_id === user.id);
+  return mockOffers
+    .filter((offer) => offer.partner_id === user.id)
+    .map((offer) => {
+      const parent = mockListings.find((l) => l.id === offer.listing_id);
+      return {
+        ...offer,
+        listing_title: offer.listing_title ?? parent?.title,
+        listing_path: offer.listing_path ?? parent?.path,
+        city: offer.city ?? parent?.city,
+      };
+    });
 }
 
 export async function mockGetImpact(): Promise<ImpactSummary> {

@@ -1,3 +1,5 @@
+import { ApiError } from './errors';
+import type { ApiErrorKind, FriendlyErrorInfo } from './errors';
 import {
   mockAcceptOffer,
   mockAdvisePaths,
@@ -42,6 +44,9 @@ import type {
   UserProfile,
 } from './types';
 
+export { ApiError };
+export type { ApiErrorKind, FriendlyErrorInfo };
+
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const SESSION_STORAGE_KEY = 'secondlife_session_id';
@@ -49,36 +54,6 @@ const AUTH_TOKEN_STORAGE_KEY = 'secondlife_auth_token';
 
 let memorySessionId: string | null = null;
 let memoryAuthToken: string | null = null;
-
-export type ApiErrorKind =
-  | 'network'
-  | 'rate_limit'
-  | 'invalid_image'
-  | 'unauthorized'
-  | 'forbidden'
-  | 'not_found'
-  | 'server'
-  | 'bad_request'
-  | 'unknown';
-
-/** Typed error returned by API helpers with a user-friendly message and category. */
-export class ApiError extends Error {
-  kind: ApiErrorKind;
-  status?: number;
-
-  constructor(message: string, kind: ApiErrorKind = 'unknown', status?: number) {
-    super(message);
-    this.name = 'ApiError';
-    this.kind = kind;
-    this.status = status;
-  }
-}
-
-export interface FriendlyErrorInfo {
-  kind: ApiErrorKind;
-  title: string;
-  message: string;
-}
 
 const RATE_LIMIT_MESSAGE = 'The AI is busy, please try again in a minute.';
 const NETWORK_ERROR_MESSAGE =
@@ -132,6 +107,8 @@ export function toFriendlyError(
         return { kind: 'unauthorized', title: 'Sign in required', message: err.message };
       case 'forbidden':
         return { kind: 'forbidden', title: 'Access restricted', message: err.message };
+      case 'conflict':
+        return { kind: 'conflict', title: 'Action conflict', message: err.message };
       case 'not_found':
         return { kind: 'not_found', title: 'Not found', message: err.message };
       case 'server':
@@ -237,6 +214,14 @@ function buildApiError(payload: unknown, status: number, statusText: string, pat
     return new ApiError(
       rawMessage || 'You do not have permission to perform this action.',
       'forbidden',
+      status,
+    );
+  }
+
+  if (status === 409) {
+    return new ApiError(
+      rawMessage || 'This action conflicts with the current state.',
+      'conflict',
       status,
     );
   }

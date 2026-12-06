@@ -282,6 +282,9 @@ export interface CreateOfferPayload {
 export interface Offer {
   id: string;
   listing_id: string;
+  listing_title?: string;
+  listing_path?: ListingPath;
+  city?: string;
   partner_id: string;
   partner_name?: string;
   org_name?: string;
