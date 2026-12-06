@@ -18,6 +18,7 @@ from app.config import settings
 from app.db import init_db
 from app.routers.api import router as api_router
 from app.routers.auth import router as auth_router
+from app.routers.paths import router as paths_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("secondlife.startup")
@@ -161,6 +162,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 app.include_router(api_router)
 app.include_router(auth_router)
+app.include_router(paths_router)
 
 
 @app.get("/health")
