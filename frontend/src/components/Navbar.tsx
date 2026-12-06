@@ -1,20 +1,52 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Upload', end: true },
-  { to: '/profile', label: 'Profile', end: false },
-  { to: '/results', label: 'Results', end: false },
-  { to: '/plan', label: 'Plan', end: false },
-  { to: '/history', label: 'History', end: false },
-  { to: '/about', label: 'About', end: false },
+interface NavLinkDef {
+  to: string;
+  label: string;
+  end?: boolean;
+}
+
+const LOGGED_OUT_LINKS: NavLinkDef[] = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/about', label: 'About' },
+  { to: '/login', label: 'Login' },
+  { to: '/register', label: 'Register' },
 ];
 
-/** Top navigation bar with SecondLife AI brand and mobile-friendly route links. */
+const CITIZEN_LINKS: NavLinkDef[] = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/my-listings', label: 'My listings' },
+  { to: '/impact', label: 'Impact' },
+];
+
+const PARTNER_LINKS: NavLinkDef[] = [
+  { to: '/partner', label: 'Partner dashboard' },
+];
+
+/** Top navigation bar adapting links by authentication status and role. */
 export function Navbar() {
+  const navigate = useNavigate();
+  const { isAuthenticated, role, user, logout } = useAuth();
+
+  const links = !isAuthenticated
+    ? LOGGED_OUT_LINKS
+    : role === 'partner'
+      ? PARTNER_LINKS
+      : CITIZEN_LINKS;
+
+  function handleLogout() {
+    logout();
+    navigate('/login');
+  }
+
   return (
     <header className="no-print sticky top-0 z-20 border-b border-stone-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-4xl flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <NavLink to="/" className="flex items-center gap-2.5 self-start">
+        <NavLink
+          to={role === 'partner' ? '/partner' : '/'}
+          className="flex items-center gap-2.5 self-start"
+        >
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
             <svg
               className="h-5 w-5"
@@ -34,7 +66,11 @@ export function Navbar() {
             <span className="block text-lg font-bold leading-tight tracking-tight text-stone-900">
               SecondLife AI
             </span>
-            <span className="block text-xs text-emerald-700">Reuse &amp; Upcycle Guide</span>
+            <span className="block text-xs text-emerald-700">
+              {isAuthenticated && user
+                ? `${user.name} · ${user.city}`
+                : 'Reuse & Upcycle Guide'}
+            </span>
           </div>
         </NavLink>
 
@@ -42,11 +78,11 @@ export function Navbar() {
           aria-label="Primary navigation"
           className="flex flex-wrap items-center gap-1.5"
         >
-          {NAV_ITEMS.map((item) => (
+          {links.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.end}
+              end={Boolean(item.end)}
               className={({ isActive }) =>
                 `inline-flex min-h-[44px] items-center rounded-xl px-3.5 py-2 text-sm font-medium transition ${
                   isActive
@@ -58,6 +94,16 @@ export function Navbar() {
               {item.label}
             </NavLink>
           ))}
+
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-stone-200 px-3.5 py-2 text-sm font-medium text-stone-700 transition hover:border-red-200 hover:bg-red-50 hover:text-red-800"
+            >
+              Logout
+            </button>
+          )}
         </nav>
       </div>
     </header>

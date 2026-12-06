@@ -5,6 +5,9 @@ import type {
   AnalyzeResponse,
   ConditionReport,
   HazardResult,
+  ListingPath,
+  PathAdvice,
+  PathGoal,
   Plan,
   RankedIdea,
   RejectedIdea,
@@ -21,6 +24,12 @@ export const DEFAULT_PROFILE: UserProfile = {
   forbidden_tools: [],
 };
 
+export interface ListingDraft {
+  title: string;
+  description: string;
+  priceExpectedInr: string;
+}
+
 interface AppContextValue {
   sessionId: string;
   itemId: string | null;
@@ -34,6 +43,9 @@ interface AppContextValue {
   rejectedIdeas: RejectedIdea[];
   selectedIdea: RankedIdea | null;
   selectedPlan: Plan | null;
+  pathGoal: PathGoal;
+  pathAdvice: PathAdvice | null;
+  pathDrafts: Partial<Record<ListingPath, ListingDraft>>;
   setSelectedFile: (file: File | null) => void;
   setImagePreviewUrl: (url: string | null) => void;
   setAnalysisResult: (result: AnalyzeResponse) => void;
@@ -43,11 +55,15 @@ interface AppContextValue {
   setRankedIdeas: (ideas: RankedIdea[]) => void;
   setSelectedIdea: (idea: RankedIdea | null) => void;
   setSelectedPlan: (plan: Plan | null) => void;
+  setPathGoal: (goal: PathGoal) => void;
+  setPathAdvice: (advice: PathAdvice | null) => void;
+  setPathDraft: (path: ListingPath, draft: ListingDraft) => void;
+  clearPathDraft: (path: ListingPath) => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
-/** Shared state provider across Upload, Profile, Results, Plan, and History routes. */
+/** Shared state provider across Upload, Paths, Profile, Results, Plan, and History routes. */
 export function AppProvider({ children }: { children: ReactNode }) {
   const [sessionId, setSessionId] = useState<string>(() => getSessionId());
   const [itemId, setItemId] = useState<string | null>(null);
@@ -61,6 +77,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [rejectedIdeas, setRejectedIdeas] = useState<RejectedIdea[]>([]);
   const [selectedIdea, setSelectedIdea] = useState<RankedIdea | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
+  const [pathGoal, setPathGoal] = useState<PathGoal>('balanced');
+  const [pathAdvice, setPathAdvice] = useState<PathAdvice | null>(null);
+  const [pathDrafts, setPathDrafts] = useState<Partial<Record<ListingPath, ListingDraft>>>({});
 
   function setAnalysisResult(result: AnalyzeResponse) {
     setSessionId(result.session_id || getSessionId());
@@ -72,6 +91,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setRejectedIdeas([]);
     setSelectedIdea(null);
     setSelectedPlan(null);
+    setPathGoal('balanced');
+    setPathAdvice(null);
+    setPathDrafts({});
   }
 
   function clearAnalysis() {
@@ -83,6 +105,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setRejectedIdeas([]);
     setSelectedIdea(null);
     setSelectedPlan(null);
+    setPathGoal('balanced');
+    setPathAdvice(null);
+    setPathDrafts({});
   }
 
   function setIdeasResult(ideas: RankedIdea[], rejected: RejectedIdea[] = []) {
@@ -90,6 +115,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setRejectedIdeas(rejected);
     setSelectedIdea(null);
     setSelectedPlan(null);
+  }
+
+  function setPathDraft(path: ListingPath, draft: ListingDraft) {
+    setPathDrafts((prev) => ({ ...prev, [path]: draft }));
+  }
+
+  function clearPathDraft(path: ListingPath) {
+    setPathDrafts((prev) => {
+      if (!(path in prev)) return prev;
+      const next = { ...prev };
+      delete next[path];
+      return next;
+    });
   }
 
   return (
@@ -107,6 +145,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         rejectedIdeas,
         selectedIdea,
         selectedPlan,
+        pathGoal,
+        pathAdvice,
+        pathDrafts,
         setSelectedFile,
         setImagePreviewUrl,
         setAnalysisResult,
@@ -116,6 +157,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setRankedIdeas,
         setSelectedIdea,
         setSelectedPlan,
+        setPathGoal,
+        setPathAdvice,
+        setPathDraft,
+        clearPathDraft,
       }}
     >
       {children}

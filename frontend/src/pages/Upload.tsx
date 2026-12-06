@@ -10,8 +10,16 @@ import { useAppState } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 
 const MAX_BYTES = 8 * 1024 * 1024;
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+
+// Minimal valid 1x1 PNG used for one-click hazard demo in mock mode
+const TINY_PNG_BYTES = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0,
+  0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 248, 207, 192, 0, 0, 3, 1, 1,
+  0, 24, 221, 141, 176, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+]);
 
 interface SampleItem {
   id: string;
@@ -212,7 +220,14 @@ export function Upload() {
     }
   }
 
-  const canContinue = Boolean(condition && hazard && hazard.level !== 'block');
+  function handlePickHazardMockSample() {
+    const file = new File([TINY_PNG_BYTES], 'power-bank-hazard.png', { type: 'image/png' });
+    handleSelectFile(file);
+    setShowSamples(false);
+  }
+
+  const hasAnalysis = Boolean(condition && hazard);
+  const isBlocked = hazard?.level === 'block';
 
   return (
     <div className="space-y-6">
@@ -371,6 +386,21 @@ export function Upload() {
                 </button>
               )}
             </div>
+            {USE_MOCK && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/80 pt-3">
+                <span className="text-xs text-stone-600">
+                  Want to test safe-mode? Simulate a hazardous battery item:
+                </span>
+                <button
+                  type="button"
+                  onClick={handlePickHazardMockSample}
+                  disabled={loadingSampleId !== null || isAnalyzing}
+                  className="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-900 transition hover:bg-red-100 disabled:opacity-60"
+                >
+                  Load Power Bank (Hazard demo)
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -411,6 +441,21 @@ export function Upload() {
                 </button>
               ))}
             </div>
+            {USE_MOCK && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/80 pt-3">
+                <span className="text-xs text-stone-600">
+                  Want to test safe-mode? Simulate a hazardous battery item:
+                </span>
+                <button
+                  type="button"
+                  onClick={handlePickHazardMockSample}
+                  disabled={loadingSampleId !== null || isAnalyzing}
+                  className="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-900 transition hover:bg-red-100 disabled:opacity-60"
+                >
+                  Load Power Bank (Hazard demo)
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -450,15 +495,19 @@ export function Upload() {
       {/* Condition card */}
       {condition && <ConditionCard condition={condition} />}
 
-      {/* Continue button (never shown when hazard.level === 'block') */}
-      {canContinue && (
+      {/* Continue to Paths after analysis */}
+      {hasAnalysis && (
         <div className="flex justify-end">
           <button
             type="button"
-            onClick={() => navigate('/profile')}
-            className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-emerald-700 px-6 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-800 sm:w-auto"
+            onClick={() => navigate('/paths')}
+            className={`inline-flex min-h-[48px] w-full items-center justify-center rounded-xl px-6 py-3 text-base font-semibold text-white shadow-sm transition sm:w-auto ${
+              isBlocked
+                ? 'bg-red-700 hover:bg-red-800'
+                : 'bg-emerald-700 hover:bg-emerald-800'
+            }`}
           >
-            Continue to Profile →
+            {isBlocked ? 'See Safe Recycling Options →' : 'Choose your path →'}
           </button>
         </div>
       )}

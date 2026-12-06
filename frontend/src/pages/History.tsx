@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getHistory, toFriendlyError } from '../api';
+import { getHistory, getImpact } from '../api';
 import type { FriendlyErrorInfo } from '../api';
 import { ErrorState } from '../components/ErrorState';
 import { useAppState } from '../context/AppContext';
-import { useToast } from '../context/ToastContext';
-import type { HistoryItem, HistoryTotals } from '../types';
+import type { HistoryItem, HistoryTotals, ImpactSummary } from '../types';
+import { useApiErrorHandler } from '../utils/useApiErrorHandler';
 
 function computeStats(items: HistoryItem[], totals?: HistoryTotals) {
   const plansMade =
@@ -44,33 +44,57 @@ function formatDate(raw: string): string {
   });
 }
 
-/** History page displaying past analyzed items/plans and three impact stat tiles. */
+/** History page displaying past analyzed items/plans, three stat tiles, and the Impact summary line. */
 export function History() {
-  const { showErrorToast } = useToast();
   const { sessionId } = useAppState();
+  const handleApiError = useApiErrorHandler();
+
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [totals, setTotals] = useState<HistoryTotals | undefined>(undefined);
+  const [impact, setImpact] = useState<ImpactSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorInfo, setErrorInfo] = useState<FriendlyErrorInfo | null>(null);
 
-  const loadHistory = useCallback(async () => {
+  useEffect(() => {
+    let active = true;
+    Promise.all([getHistory(sessionId), getImpact(sessionId).catch(() => null)])
+      .then(([historyRes, impactRes]) => {
+        if (!active) return;
+        setItems(historyRes.items || []);
+        setTotals(historyRes.totals);
+        setImpact(impactRes);
+        setErrorInfo(null);
+      })
+      .catch((err) => {
+        if (active) {
+          setErrorInfo(handleApiError(err, 'Unable to load history.'));
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [sessionId, handleApiError]);
+
+  function handleRetry() {
     setIsLoading(true);
     setErrorInfo(null);
-    try {
-      const res = await getHistory(sessionId);
-      setItems(res.items || []);
-      setTotals(res.totals);
-    } catch (err) {
-      setErrorInfo(toFriendlyError(err, 'Unable to load history.'));
-      showErrorToast(err, 'Unable to load history.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [sessionId, showErrorToast]);
-
-  useEffect(() => {
-    void loadHistory();
-  }, [loadHistory]);
+    Promise.all([getHistory(sessionId), getImpact(sessionId).catch(() => null)])
+      .then(([historyRes, impactRes]) => {
+        setItems(historyRes.items || []);
+        setTotals(historyRes.totals);
+        setImpact(impactRes);
+      })
+      .catch((err) => {
+        setErrorInfo(handleApiError(err, 'Unable to load history.'));
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
+  }
 
   const stats = computeStats(items, totals);
 
@@ -113,12 +137,33 @@ export function History() {
         </div>
       </section>
 
+      {/* Phase 2 Impact summary line */}
+      {impact && (
+        <section
+          aria-label="Impact summary line"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-950"
+        >
+          <p>
+            <span className="font-bold">Impact:</span> {impact.plans_made} plans made ·{' '}
+            {impact.donated} donated · {impact.sold} sold · {impact.recycled} recycled ·{' '}
+            {impact.co2e_saved_kg_total.toFixed(1)} kg CO2e saved · Rs.{' '}
+            {Math.round(impact.inr_value_total)} recovered
+          </p>
+          <Link
+            to="/impact"
+            className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
+          >
+            View Impact →
+          </Link>
+        </section>
+      )}
+
       {errorInfo && (
         <ErrorState
           title={errorInfo.title}
           message={errorInfo.message}
           kind={errorInfo.kind}
-          onRetry={() => void loadHistory()}
+          onRetry={handleRetry}
         />
       )}
 

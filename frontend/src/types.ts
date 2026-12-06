@@ -1,4 +1,4 @@
-/** TypeScript types mirroring SecondLife AI backend Pydantic schemas. */
+/** TypeScript types mirroring SecondLife AI backend Pydantic schemas (Phase 1 & Phase 2). */
 
 export type ImageQuality = 'good' | 'blurry' | 'dark' | 'no_object';
 
@@ -168,4 +168,139 @@ export interface HistoryTotals {
 export interface HistoryResponse {
   items: HistoryItem[];
   totals?: HistoryTotals;
+}
+
+/* ---------------- Phase 2: Auth, Circular Path Advisor, Listings, Offers & Impact ---------------- */
+
+export type UserRole = 'citizen' | 'partner' | 'admin';
+
+export type OrgType = 'ngo' | 'recycler' | 'buyer';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  org_name?: string | null;
+  org_type?: OrgType | null;
+  city: string;
+  verified: boolean;
+  created_at?: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  name: string;
+  role: 'citizen' | 'partner';
+  org_name?: string;
+  org_type?: OrgType;
+  city: string;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+export type PathName = 'make' | 'donate' | 'sell' | 'recycle';
+
+export type PathGoal = 'money' | 'help' | 'eco' | 'creative' | 'balanced';
+
+export interface PathDetails {
+  accepting_org_types?: string[];
+  prep?: string[];
+  not_if?: string[];
+  tips?: string[];
+  suggested_title?: string;
+  suggested_description?: string;
+  stream?: string;
+  guidance?: string[];
+  hazard_guidance?: string[];
+}
+
+export interface PathResult {
+  path: PathName;
+  score: number;
+  why: string[];
+  details: PathDetails;
+  est_value_inr?: [number, number] | number[] | null;
+  co2e_saved_kg?: number;
+  co2_basis?: string;
+}
+
+export interface PathAdvice {
+  safe_mode: boolean;
+  recommended: PathName;
+  paths: PathResult[];
+}
+
+export type ListingPath = 'donate' | 'sell' | 'recycle';
+
+export type ConditionLabel = 'good' | 'fair' | 'poor';
+
+export type ListingStatus = 'open' | 'claimed' | 'completed' | 'cancelled';
+
+export interface CreateListingPayload {
+  item_id: string;
+  path: ListingPath;
+  title: string;
+  description: string;
+  price_expected_inr?: number | null;
+}
+
+export interface Listing {
+  id: string;
+  user_id?: string;
+  item_id: string;
+  path: ListingPath;
+  title: string;
+  description: string;
+  category: string;
+  condition_label: ConditionLabel;
+  city: string;
+  price_expected_inr?: number | null;
+  status: ListingStatus;
+  claimed_offer_id?: string | null;
+  offers_count?: number;
+  created_at: string;
+}
+
+export type OfferStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface CreateOfferPayload {
+  message: string;
+  offer_price_inr?: number | null;
+  contact_note: string;
+}
+
+export interface Offer {
+  id: string;
+  listing_id: string;
+  listing_title?: string;
+  listing_path?: ListingPath;
+  city?: string;
+  partner_id: string;
+  partner_name?: string;
+  org_name?: string;
+  org_type?: OrgType;
+  message: string;
+  offer_price_inr?: number | null;
+  contact_note?: string | null;
+  status: OfferStatus;
+  created_at: string;
+}
+
+export interface ImpactSummary {
+  plans_made: number;
+  donated: number;
+  sold: number;
+  recycled: number;
+  co2e_saved_kg_total: number;
+  inr_value_total: number;
 }
