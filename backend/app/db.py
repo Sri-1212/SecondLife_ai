@@ -246,6 +246,253 @@ def set_user_verified(email: str, verified: bool = True) -> dict | None:
     return get_user_by_email(normalized_email)
 
 
+def attach_item_user(item_id: str, user_id: str) -> None:
+    """Attach an unowned item record to a citizen user_id."""
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE items SET user_id = ? WHERE id = ? AND (user_id IS NULL OR user_id = '')",
+            (user_id, item_id),
+        )
+
+
+def create_listing(
+    user_id: str,
+    item_id: str,
+    path: str,
+    title: str,
+    description: str,
+    city: str,
+    price_expected_inr: float | None = None,
+    co2e_saved_kg: float = 0.0,
+) -> dict:
+    """Insert a new donate/sell/recycle listing and return the stored row."""
+    listing_id = str(uuid.uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO listings (
+                id, user_id, item_id, path, title, description,
+                city, price_expected_inr, co2e_saved_kg, status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
+            """,
+            (
+                listing_id,
+                user_id,
+                item_id,
+                path,
+                title,
+                description,
+                city,
+                price_expected_inr,
+                float(co2e_saved_kg),
+            ),
+        )
+    created = get_listing(listing_id)
+    assert created is not None
+    return created
+
+
+def get_listing(listing_id: str) -> dict | None:
+    """Fetch a single listing joined with its item condition_json and offers_count."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                l.*,
+                i.condition_json AS condition_json,
+                (SELECT COUNT(*) FROM offers o WHERE o.listing_id = l.id) AS offers_count
+            FROM listings l
+            LEFT JOIN items i ON l.item_id = i.id
+            WHERE l.id = ?
+            """,
+            (listing_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_listings_by_user(user_id: str) -> list[dict]:
+    """Fetch all listings owned by a citizen, newest first, with offers_count."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                l.*,
+                i.condition_json AS condition_json,
+                (SELECT COUNT(*) FROM offers o WHERE o.listing_id = l.id) AS offers_count
+            FROM listings l
+            LEFT JOIN items i ON l.item_id = i.id
+            WHERE l.user_id = ?
+            ORDER BY l.created_at DESC, l.rowid DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_open_listings_for_partner(path: str, city: str) -> list[dict]:
+    """Fetch open listings matching partner path and city (case-insensitive)."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                l.id, l.item_id, l.path, l.title, l.description,
+                l.city, l.price_expected_inr, l.co2e_saved_kg, l.status, l.created_at,
+                i.condition_json AS condition_json
+            FROM listings l
+            LEFT JOIN items i ON l.item_id = i.id
+            WHERE l.status = 'open'
+              AND l.path = ?
+              AND LOWER(l.city) = LOWER(?)
+            ORDER BY l.created_at DESC, l.rowid DESC
+            """,
+            (path, city.strip()),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def complete_listing(listing_id: str) -> dict | None:
+    """Mark a claimed listing as completed."""
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE listings SET status = 'completed' WHERE id = ?",
+            (listing_id,),
+        )
+    return get_listing(listing_id)
+
+
+def has_pending_offer(listing_id: str, partner_id: str) -> bool:
+    """Return True if this partner already has a pending offer on the listing."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT 1 FROM offers
+            WHERE listing_id = ? AND partner_id = ? AND status = 'pending'
+            LIMIT 1
+            """,
+            (listing_id, partner_id),
+        ).fetchone()
+    return row is not None
+
+
+def has_any_offer(listing_id: str, partner_id: str) -> bool:
+    """Return True if this partner has ever sent an offer on the listing."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM offers WHERE listing_id = ? AND partner_id = ? LIMIT 1",
+            (listing_id, partner_id),
+        ).fetchone()
+    return row is not None
+
+
+def create_offer(
+    listing_id: str,
+    partner_id: str,
+    message: str,
+    offer_price_inr: float | None = None,
+    contact_note: str = "",
+) -> dict:
+    """Insert a pending partner offer on a listing and return the stored offer."""
+    offer_id = str(uuid.uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO offers (
+                id, listing_id, partner_id, message, offer_price_inr, contact_note, status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'pending')
+            """,
+            (offer_id, listing_id, partner_id, message, offer_price_inr, contact_note),
+        )
+    created = get_offer(offer_id)
+    assert created is not None
+    return created
+
+
+def get_offer(offer_id: str) -> dict | None:
+    """Fetch an offer joined with partner organisation info and listing info."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                o.*,
+                u.org_name AS partner_org_name,
+                u.org_type AS partner_org_type,
+                u.city AS partner_city,
+                l.title AS listing_title,
+                l.path AS listing_path,
+                l.city AS listing_city,
+                l.status AS listing_status
+            FROM offers o
+            LEFT JOIN users u ON o.partner_id = u.id
+            LEFT JOIN listings l ON o.listing_id = l.id
+            WHERE o.id = ?
+            """,
+            (offer_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_offers_for_listing(listing_id: str) -> list[dict]:
+    """Fetch all offers on a listing with partner organisation details."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                o.*,
+                u.org_name AS partner_org_name,
+                u.org_type AS partner_org_type,
+                u.city AS partner_city
+            FROM offers o
+            LEFT JOIN users u ON o.partner_id = u.id
+            WHERE o.listing_id = ?
+            ORDER BY o.created_at DESC, o.rowid DESC
+            """,
+            (listing_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_offers_by_partner(partner_id: str) -> list[dict]:
+    """Fetch all offers submitted by a partner, newest first."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                o.*,
+                l.title AS listing_title,
+                l.path AS listing_path,
+                l.city AS listing_city,
+                l.status AS listing_status
+            FROM offers o
+            LEFT JOIN listings l ON o.listing_id = l.id
+            WHERE o.partner_id = ?
+            ORDER BY o.created_at DESC, o.rowid DESC
+            """,
+            (partner_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def accept_offer(offer_id: str, listing_id: str) -> dict | None:
+    """Accept one offer, reject all other pending offers on the listing, and mark listing claimed."""
+    with get_connection() as conn:
+        conn.execute("UPDATE offers SET status = 'accepted' WHERE id = ?", (offer_id,))
+        conn.execute(
+            "UPDATE offers SET status = 'rejected' WHERE listing_id = ? AND id != ? AND status = 'pending'",
+            (listing_id, offer_id),
+        )
+        conn.execute("UPDATE listings SET status = 'claimed' WHERE id = ?", (listing_id,))
+    return get_offer(offer_id)
+
+
+def reject_offer(offer_id: str) -> dict | None:
+    """Mark a pending offer as rejected."""
+    with get_connection() as conn:
+        conn.execute("UPDATE offers SET status = 'rejected' WHERE id = ?", (offer_id,))
+    return get_offer(offer_id)
+
+
 def get_item(item_id: str) -> dict | None:
     """Fetch an item row by ID from SQLite, or return None if missing."""
     with get_connection() as conn:
