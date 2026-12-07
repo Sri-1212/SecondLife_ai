@@ -49,7 +49,8 @@ export function Login() {
     setIsSubmitting(true);
     try {
       const signedInUser = await login({ email: trimmedEmail, password });
-      showToast(`Welcome back, ${signedInUser.name}!`, 'info', 'Signed in');
+      const displayName = signedInUser.name || signedInUser.org_name || signedInUser.email;
+      showToast(`Welcome back, ${displayName}!`, 'info', 'Signed in');
       if (signedInUser.role === 'partner') {
         navigate('/partner', { replace: true });
       } else if (returnTo && returnTo.startsWith('/')) {

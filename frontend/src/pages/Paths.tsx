@@ -151,31 +151,40 @@ export function Paths() {
     );
   }
 
-  const isSafeMode = Boolean(pathAdvice?.safe_mode || hazard?.level === 'block');
-  const recyclePath = pathAdvice?.paths.find((p) => p.path === 'recycle');
+  const pathsList = pathAdvice?.paths ?? [];
+  const isSafeMode = Boolean(
+    pathAdvice?.safe_mode || pathAdvice?.hazard?.level === 'block' || hazard?.level === 'block',
+  );
+  const recyclePath = pathsList.find((p) => p.path === 'recycle');
 
   const safeBannerHazard: HazardResult | null = isSafeMode
     ? hazard?.level === 'block'
       ? hazard
-      : {
-          level: 'block',
-          matches: [],
-          messages: [
-            'This item has been flagged as hazardous. Donating, selling, or DIY making is not safe.',
-          ],
-          guidance:
-            recyclePath?.details?.hazard_guidance ??
-            recyclePath?.details?.guidance ??
-            recyclePath?.details?.prep ??
-            [],
-        }
+      : pathAdvice?.hazard?.level === 'block'
+        ? pathAdvice.hazard
+        : {
+            level: 'block',
+            matches: [],
+            messages: [
+              'This item has been flagged as hazardous. Donating, selling, or DIY making is not safe.',
+            ],
+            guidance:
+              pathAdvice?.hazard_guidance ??
+              pathAdvice?.guidance?.recycle_prep ??
+              recyclePath?.details?.hazard_guidance ??
+              recyclePath?.details?.guidance ??
+              recyclePath?.details?.prep ??
+              [],
+          }
     : hazard?.level === 'warn'
       ? hazard
-      : null;
+      : pathAdvice?.hazard?.level === 'warn'
+        ? pathAdvice.hazard
+        : null;
 
   const visiblePaths = isSafeMode
-    ? (pathAdvice?.paths ?? []).filter((p) => p.path === 'recycle')
-    : pathAdvice?.paths ?? [];
+    ? pathsList.filter((p) => p.path === 'recycle')
+    : pathsList;
 
   return (
     <div className="space-y-6">
@@ -187,7 +196,9 @@ export function Paths() {
           <p className="text-sm text-stone-600 sm:text-base">
             {condition
               ? `Best circular options for your ${condition.object}.`
-              : 'Compare making it yourself, donating, selling, or recycling.'}
+              : pathAdvice?.category
+                ? `Best circular options for your ${pathAdvice.category} item (${pathAdvice.condition_label} condition).`
+                : 'Compare making it yourself, donating, selling, or recycling.'}
           </p>
         </div>
 
@@ -273,7 +284,7 @@ export function Paths() {
               isRecommended={
                 isSafeMode
                   ? pathResult.path === 'recycle'
-                  : pathResult.path === pathAdvice?.recommended
+                  : Boolean(pathResult.recommended || pathResult.path === pathAdvice?.recommended_path)
               }
               onSelect={handleSelectPath}
             />

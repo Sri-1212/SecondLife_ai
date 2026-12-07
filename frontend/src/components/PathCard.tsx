@@ -82,9 +82,11 @@ interface PathCardProps {
 /** Card representing one circular path (Make, Donate, Sell, or Recycle) with CPA score and reasons. */
 export function PathCard({ pathResult, isRecommended, onSelect }: PathCardProps) {
   const meta = PATH_META[pathResult.path];
-  const scorePct = Math.round(Math.max(0, Math.min(1, pathResult.score)) * 100);
-  const estValueLabel = formatInrRange(pathResult.est_value_inr);
-  const hasCo2 = typeof pathResult.co2e_saved_kg === 'number' && Number.isFinite(pathResult.co2e_saved_kg);
+  const scorePct = Math.round(Math.max(0, Math.min(1, pathResult.score ?? 0)) * 100);
+  const estValueLabel = formatInrRange(pathResult.value_band_inr ?? pathResult.est_value_inr);
+  const co2Kg = pathResult.co2e_saved_kg;
+  const hasCo2 = typeof co2Kg === 'number' && Number.isFinite(co2Kg);
+  const reasons = pathResult.why ?? [];
 
   return (
     <article
@@ -138,9 +140,9 @@ export function PathCard({ pathResult, isRecommended, onSelect }: PathCardProps)
         </div>
 
         {/* 2-3 why sentences */}
-        {pathResult.why.length > 0 && (
+        {reasons.length > 0 && (
           <ul className="space-y-1.5 text-sm text-stone-700">
-            {pathResult.why.slice(0, 3).map((reason, idx) => (
+            {reasons.slice(0, 3).map((reason, idx) => (
               <li key={`${pathResult.path}-why-${idx}`} className="flex items-start gap-2">
                 <span aria-hidden="true" className="mt-0.5 font-bold text-emerald-700">
                   •
@@ -166,14 +168,14 @@ export function PathCard({ pathResult, isRecommended, onSelect }: PathCardProps)
               </div>
             )}
 
-            {hasCo2 && (
+            {hasCo2 && typeof co2Kg === 'number' && (
               <div>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
                     CO2 saved
                   </span>
                   <span className="text-sm font-bold text-emerald-900">
-                    {pathResult.co2e_saved_kg!.toFixed(1)} kg CO2e
+                    {co2Kg.toFixed(1)} kg CO2e
                   </span>
                 </div>
                 {pathResult.co2_basis && (

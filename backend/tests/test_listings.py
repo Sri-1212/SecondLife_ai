@@ -474,3 +474,97 @@ def test_text_length_sanitisation_enforced_on_server():
             json={"message": "ok", "contact_note": "c" * 201},
         )
         assert bad_note.status_code == 422
+
+
+def test_create_listing_for_all_paths_with_frontend_payload():
+    citizen, citizen_tok = _make_citizen("seller@example.com", city="Bengaluru")
+    _insert_safe_chair("chair-sell", user_id=citizen["id"])
+    _insert_safe_chair("chair-donate", user_id=citizen["id"])
+    _insert_safe_chair("chair-recycle", user_id=citizen["id"])
+
+    headers = {"Authorization": f"Bearer {citizen_tok}"}
+    with TestClient(main.app) as client:
+        # Sell with numeric price
+        res_sell = client.post(
+            "/api/listings",
+            headers=headers,
+            json={
+                "item_id": "chair-sell",
+                "path": "sell",
+                "title": "Good Wooden Chair for Reuse",
+                "description": "Pre-owned wooden chair in good condition.",
+                "city": "Bengaluru",
+                "price_expected_inr": 650,
+            },
+        )
+        assert res_sell.status_code == 201
+        sell_body = res_sell.json()
+        assert sell_body["path"] == "sell"
+        assert sell_body["city"] == "Bengaluru"
+        assert sell_body["price_expected_inr"] == 650
+
+        # Sell with empty/null price
+        res_sell_no_price = client.post(
+            "/api/listings",
+            headers=headers,
+            json={
+                "item_id": "chair-sell",
+                "path": "sell",
+                "title": "Wooden Chair (Open to Offers)",
+                "description": "Clean wooden chair ready for pickup.",
+                "city": "Bengaluru",
+                "price_expected_inr": None,
+            },
+        )
+        assert res_sell_no_price.status_code == 201
+        assert res_sell_no_price.json()["price_expected_inr"] is None
+
+        # Donate without price
+        res_donate = client.post(
+            "/api/listings",
+            headers=headers,
+            json={
+                "item_id": "chair-donate",
+                "path": "donate",
+                "title": "Wooden chair available for donation",
+                "description": "Clean wooden chair in usable condition.",
+                "city": "Bengaluru",
+            },
+        )
+        assert res_donate.status_code == 201
+        donate_body = res_donate.json()
+        assert donate_body["path"] == "donate"
+        assert donate_body["city"] == "Bengaluru"
+        assert donate_body["price_expected_inr"] is None
+
+        # Recycle without price
+        res_recycle = client.post(
+            "/api/listings",
+            headers=headers,
+            json={
+                "item_id": "chair-recycle",
+                "path": "recycle",
+                "title": "Wooden chair for dry waste recycling",
+                "description": "Prepared wooden chair ready for recycling pickup.",
+                "city": "Bengaluru",
+            },
+        )
+        assert res_recycle.status_code == 201
+        recycle_body = res_recycle.json()
+        assert recycle_body["path"] == "recycle"
+        assert recycle_body["city"] == "Bengaluru"
+        assert recycle_body["price_expected_inr"] is None
+
+        # Missing or empty city -> 422 validation error
+        missing_city = client.post(
+            "/api/listings",
+            headers=headers,
+            json={
+                "item_id": "chair-sell",
+                "path": "sell",
+                "title": "Chair missing city",
+                "description": "Test description",
+            },
+        )
+        assert missing_city.status_code == 422
+        assert "city" in missing_city.json()["detail"].lower()

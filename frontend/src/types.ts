@@ -179,7 +179,7 @@ export type OrgType = 'ngo' | 'recycler' | 'buyer';
 export interface User {
   id: string;
   email: string;
-  name: string;
+  name?: string;
   role: UserRole;
   org_name?: string | null;
   org_type?: OrgType | null;
@@ -189,7 +189,9 @@ export interface User {
 }
 
 export interface AuthResponse {
-  token: string;
+  access_token: string;
+  token_type?: string;
+  token?: string;
   user: User;
 }
 
@@ -224,20 +226,43 @@ export interface PathDetails {
   hazard_guidance?: string[];
 }
 
+export interface PathGuidance {
+  accepting_org_types: string[];
+  donate_prep: string[];
+  donate_not_if: string[];
+  recycle_stream: string;
+  recycle_prep: string[];
+  sell_tips: string[];
+}
+
 export interface PathResult {
   path: PathName;
   score: number;
+  recommended?: boolean;
   why: string[];
-  details: PathDetails;
-  est_value_inr?: [number, number] | number[] | null;
+  value_band_inr?: [number, number] | number[] | null;
   co2e_saved_kg?: number;
   co2_basis?: string;
+  /** Optional legacy/mock fallback container; backend returns guidance at top level. */
+  details?: PathDetails;
+  est_value_inr?: [number, number] | number[] | null;
 }
 
 export interface PathAdvice {
+  item_id: string;
+  goal: PathGoal;
+  city?: string | null;
+  category: string;
+  condition_label: ConditionLabel;
+  damage_score: number;
   safe_mode: boolean;
-  recommended: PathName;
+  hazard: HazardResult;
+  hazard_guidance: string[];
+  recommended_path: PathName;
   paths: PathResult[];
+  suggested_title: string;
+  suggested_description: string;
+  guidance: PathGuidance;
 }
 
 export type ListingPath = 'donate' | 'sell' | 'recycle';
@@ -251,6 +276,7 @@ export interface CreateListingPayload {
   path: ListingPath;
   title: string;
   description: string;
+  city: string;
   price_expected_inr?: number | null;
 }
 

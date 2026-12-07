@@ -71,7 +71,7 @@ export function Navbar() {
             </span>
             <span className="block text-xs text-emerald-700">
               {isAuthenticated && user
-                ? `${user.name} · ${user.city}`
+                ? [user.name || user.org_name || user.email, user.city].filter(Boolean).join(' · ')
                 : 'Reuse & Upcycle Guide'}
             </span>
           </div>

@@ -8,7 +8,7 @@ import {
   register as apiRegister,
   setAuthToken,
 } from '../api';
-import type { LoginPayload, RegisterPayload, User, UserRole } from '../types';
+import type { AuthResponse, LoginPayload, RegisterPayload, User, UserRole } from '../types';
 
 interface AuthContextValue {
   user: User | null;
@@ -25,9 +25,21 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function extractAuthToken(response: AuthResponse): string {
+  const raw = response.access_token || response.token || '';
+  return raw.trim();
+}
+
 function normalizeUser(raw: User): User {
+  const displayName =
+    raw.name?.trim() ||
+    raw.org_name?.trim() ||
+    (raw.email ? raw.email.split('@')[0] : '') ||
+    'Account';
   return {
     ...raw,
+    name: displayName,
+    city: raw.city ?? '',
     verified: Boolean(raw.verified),
   };
 }
@@ -57,9 +69,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         clearAuth();
-      } else {
-        // Invalid or expired mock/local token
-        clearAuth();
       }
     } finally {
       setIsLoading(false);
@@ -77,8 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(normalizeUser(current));
         }
       })
-      .catch(() => {
-        if (active) {
+      .catch((err) => {
+        if (active && err instanceof ApiError && err.status === 401) {
           clearAuth();
         }
       })
@@ -95,9 +104,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function login(payload: LoginPayload): Promise<User> {
     const response = await apiLogin(payload);
+    const nextToken = extractAuthToken(response);
+    if (!nextToken || !response.user) {
+      throw new ApiError(
+        'Server returned an incomplete login response (missing access token).',
+        'server',
+        500,
+      );
+    }
     const normalized = normalizeUser(response.user);
-    setAuthToken(response.token);
-    setToken(response.token);
+    setAuthToken(nextToken);
+    setToken(nextToken);
     setUser(normalized);
     setIsLoading(false);
     return normalized;
@@ -105,9 +122,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function register(payload: RegisterPayload): Promise<User> {
     const response = await apiRegister(payload);
+    const nextToken = extractAuthToken(response);
+    if (!nextToken || !response.user) {
+      throw new ApiError(
+        'Server returned an incomplete registration response (missing access token).',
+        'server',
+        500,
+      );
+    }
     const normalized = normalizeUser(response.user);
-    setAuthToken(response.token);
-    setToken(response.token);
+    setAuthToken(nextToken);
+    setToken(nextToken);
     setUser(normalized);
     setIsLoading(false);
     return normalized;

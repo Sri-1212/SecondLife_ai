@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, advisePaths, createListing, toFriendlyError } from '../api';
 import type { FriendlyErrorInfo } from '../api';
 import { ErrorState } from '../components/ErrorState';
@@ -10,10 +10,23 @@ import { SafetyBanner } from '../components/SafetyBanner';
 import { useAppState } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import type { HazardResult, Listing, ListingPath, PathResult } from '../types';
+import type { HazardResult, Listing, ListingPath, PathAdvice, PathResult } from '../types';
 
 interface PathDetailProps {
   pathType: ListingPath;
+}
+
+function computeMidPrice(range?: [number, number] | number[] | null): string {
+  if (!Array.isArray(range) || range.length === 0) {
+    return '';
+  }
+  const lo = range[0];
+  const hi = typeof range[1] === 'number' ? range[1] : lo;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+    return '';
+  }
+  const mid = Math.round((lo + hi) / 2);
+  return mid > 0 ? String(mid) : '';
 }
 
 function buildDefaultTitle(pathType: ListingPath, objectName?: string, stream?: string): string {
@@ -28,20 +41,42 @@ function buildDefaultTitle(pathType: ListingPath, objectName?: string, stream?: 
   return capitalized;
 }
 
-function buildDefaultDescription(
+function resolvePrefillTitle(
   pathType: ListingPath,
+  pathAdvice: PathAdvice | null | undefined,
   pathResult: PathResult | undefined,
   objectName?: string,
 ): string {
-  const item = objectName ? objectName.trim() : 'item';
-  if (pathType === 'sell' && pathResult?.details.suggested_description) {
-    return pathResult.details.suggested_description;
+  const stream = pathAdvice?.guidance?.recycle_stream || pathResult?.details?.stream || '';
+  if (pathType === 'sell' || pathType === 'donate') {
+    const suggested = pathAdvice?.suggested_title || pathResult?.details?.suggested_title;
+    if (suggested) {
+      return suggested;
+    }
+  }
+  return buildDefaultTitle(pathType, objectName || pathAdvice?.category, stream);
+}
+
+function buildDefaultDescription(
+  pathType: ListingPath,
+  pathAdvice: PathAdvice | null | undefined,
+  pathResult: PathResult | undefined,
+  objectName?: string,
+): string {
+  const item = (objectName || pathAdvice?.category || 'item').trim();
+  if (pathType === 'sell' || pathType === 'donate') {
+    const suggested =
+      pathAdvice?.suggested_description || pathResult?.details?.suggested_description;
+    if (suggested) {
+      return suggested;
+    }
   }
   if (pathType === 'donate') {
     return `Clean ${item} in usable condition, ready for donation to a local community organisation.`;
   }
   if (pathType === 'recycle') {
-    const stream = pathResult?.details.stream ? ` (${pathResult.details.stream})` : '';
+    const streamValue = pathAdvice?.guidance?.recycle_stream || pathResult?.details?.stream || '';
+    const stream = streamValue ? ` (${streamValue})` : '';
     return `Prepared ${item} ready for responsible recycling pickup${stream}.`;
   }
   return `Used ${item} ready for local pickup.`;
@@ -51,6 +86,7 @@ function buildDefaultDescription(
 export function PathDetail({ pathType }: PathDetailProps) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { isAuthenticated, role, user, logout } = useAuth();
   const { showErrorToast, showToast } = useToast();
   const {
@@ -63,43 +99,41 @@ export function PathDetail({ pathType }: PathDetailProps) {
     setPathAdvice,
     setPathDraft,
     clearPathDraft,
+    clearAnalysis,
   } = useAppState();
 
-  const [isLoadingAdvice, setIsLoadingAdvice] = useState(() => Boolean(itemId && !pathAdvice));
+  const effectiveItemId = itemId || searchParams.get('item_id') || null;
+  const userCity = user?.city;
+  const [isLoadingAdvice, setIsLoadingAdvice] = useState(() =>
+    Boolean(effectiveItemId && !pathAdvice),
+  );
   const [adviceError, setAdviceError] = useState<FriendlyErrorInfo | null>(null);
 
   const pathResult = useMemo(
-    () => pathAdvice?.paths.find((p) => p.path === pathType),
+    () => pathAdvice?.paths?.find((p) => p.path === pathType),
     [pathAdvice, pathType],
   );
 
   const savedDraft = pathDrafts[pathType];
-  const estValueRange = pathResult?.est_value_inr;
-  const defaultMidPrice =
-    Array.isArray(estValueRange) && estValueRange.length > 0
-      ? String(
-          Math.round(
-            typeof estValueRange[1] === 'number'
-              ? (estValueRange[0] + estValueRange[1]) / 2
-              : estValueRange[0],
-          ),
-        )
-      : '';
+  const defaultMidPrice = computeMidPrice(pathResult?.value_band_inr ?? pathResult?.est_value_inr);
+
+  const dirtyFieldsRef = useRef({
+    title: Boolean(savedDraft),
+    description: Boolean(savedDraft),
+    price: Boolean(savedDraft),
+  });
 
   const [title, setTitle] = useState<string>(() => {
     if (savedDraft) return savedDraft.title;
-    if (pathResult || condition) {
-      return (
-        pathResult?.details.suggested_title ||
-        buildDefaultTitle(pathType, condition?.object, pathResult?.details.stream)
-      );
+    if (pathAdvice || pathResult || condition) {
+      return resolvePrefillTitle(pathType, pathAdvice, pathResult, condition?.object);
     }
     return '';
   });
   const [description, setDescription] = useState<string>(() => {
     if (savedDraft) return savedDraft.description;
-    if (pathResult || condition) {
-      return buildDefaultDescription(pathType, pathResult, condition?.object);
+    if (pathAdvice || pathResult || condition) {
+      return buildDefaultDescription(pathType, pathAdvice, pathResult, condition?.object);
     }
     return '';
   });
@@ -108,41 +142,95 @@ export function PathDetail({ pathType }: PathDetailProps) {
     if (pathType === 'sell' && defaultMidPrice) return defaultMidPrice;
     return '';
   });
+  const [city, setCity] = useState<string>(() => savedDraft?.city ?? user?.city ?? '');
+  const [cityEdited, setCityEdited] = useState<boolean>(() => Boolean(savedDraft?.city));
+  const [syncedUserCity, setSyncedUserCity] = useState<string>(() => user?.city ?? '');
   const [checkedPrep, setCheckedPrep] = useState<Record<number, boolean>>({});
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<FriendlyErrorInfo | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedListing, setPublishedListing] = useState<Listing | null>(null);
 
-  // Fetch advice if user landed directly on /paths/<type> with an itemId in state
+  if (user?.city && user.city !== syncedUserCity) {
+    setSyncedUserCity(user.city);
+    if (!cityEdited && !city.trim()) {
+      setCity(user.city);
+    }
+  }
+
+  const applyAdvicePrefills = useCallback(
+    (res: PathAdvice) => {
+      if (savedDraft) return;
+      const matched = res.paths?.find((p) => p.path === pathType);
+      const nextTitle = resolvePrefillTitle(pathType, res, matched, condition?.object);
+      const nextDesc = buildDefaultDescription(pathType, res, matched, condition?.object);
+      if (!dirtyFieldsRef.current.title && nextTitle) {
+        setTitle(nextTitle);
+      }
+      if (!dirtyFieldsRef.current.description && nextDesc) {
+        setDescription(nextDesc);
+      }
+      if (pathType === 'sell' && !dirtyFieldsRef.current.price) {
+        const mid = computeMidPrice(matched?.value_band_inr ?? matched?.est_value_inr);
+        if (mid) {
+          setPriceExpectedInr(mid);
+        }
+      }
+    },
+    [condition?.object, pathType, savedDraft],
+  );
+
+  const reloadAdvice = useCallback(async () => {
+    if (!effectiveItemId) {
+      return;
+    }
+    setIsLoadingAdvice(true);
+    setAdviceError(null);
+    try {
+      const res = await advisePaths(effectiveItemId, pathGoal, userCity);
+      setPathAdvice(res);
+      applyAdvicePrefills(res);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        clearAnalysis();
+        navigate('/paths', { replace: true });
+        return;
+      }
+      setAdviceError(toFriendlyError(err, 'Could not load path details.'));
+    } finally {
+      setIsLoadingAdvice(false);
+    }
+  }, [
+    effectiveItemId,
+    pathGoal,
+    userCity,
+    setPathAdvice,
+    applyAdvicePrefills,
+    clearAnalysis,
+    navigate,
+  ]);
+
+  // Fetch advice if user landed directly on /paths/<type> or reloaded with stored item_id
   useEffect(() => {
-    if (!itemId || pathAdvice) {
+    if (!effectiveItemId || pathAdvice) {
       return;
     }
     let active = true;
-    advisePaths(itemId, pathGoal, user?.city)
+    advisePaths(effectiveItemId, pathGoal, userCity)
       .then((res) => {
         if (!active) return;
         setPathAdvice(res);
-        if (!savedDraft) {
-          const matched = res.paths.find((p) => p.path === pathType);
-          const nextTitle =
-            matched?.details.suggested_title ||
-            buildDefaultTitle(pathType, condition?.object, matched?.details.stream);
-          const nextDesc = buildDefaultDescription(pathType, matched, condition?.object);
-          setTitle((prev) => prev || nextTitle);
-          setDescription((prev) => prev || nextDesc);
-          if (pathType === 'sell' && Array.isArray(matched?.est_value_inr) && matched.est_value_inr.length > 0) {
-            const range = matched.est_value_inr;
-            const mid = Math.round(
-              typeof range[1] === 'number' ? (range[0] + range[1]) / 2 : range[0],
-            );
-            setPriceExpectedInr((prev) => prev || String(mid));
-          }
-        }
+        setAdviceError(null);
+        applyAdvicePrefills(res);
       })
       .catch((err) => {
-        if (active) setAdviceError(toFriendlyError(err, 'Could not load path details.'));
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 404) {
+          clearAnalysis();
+          navigate('/paths', { replace: true });
+          return;
+        }
+        setAdviceError(toFriendlyError(err, 'Could not load path details.'));
       })
       .finally(() => {
         if (active) setIsLoadingAdvice(false);
@@ -150,47 +238,61 @@ export function PathDetail({ pathType }: PathDetailProps) {
     return () => {
       active = false;
     };
-  }, [itemId, pathAdvice, pathGoal, pathType, condition?.object, savedDraft, user?.city, setPathAdvice]);
+  }, [
+    effectiveItemId,
+    pathAdvice,
+    pathGoal,
+    userCity,
+    setPathAdvice,
+    applyAdvicePrefills,
+    clearAnalysis,
+    navigate,
+  ]);
 
-  if (!itemId) {
-    return (
-      <div className="space-y-5">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
-          {PATH_META[pathType].title}
-        </h1>
-        <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <p className="text-sm text-stone-600">
-            Please upload and inspect an item photo before viewing {pathType} details or publishing
-            a listing.
-          </p>
-          <div className="mt-4">
-            <Link
-              to="/"
-              className="inline-flex min-h-[44px] items-center rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
-            >
-              ← Inspect an Item
-            </Link>
-          </div>
-        </section>
-      </div>
-    );
+  if (!effectiveItemId) {
+    return <Navigate to="/paths" replace />;
   }
 
-  const isSafeMode = Boolean(pathAdvice?.safe_mode || hazard?.level === 'block');
+  const isSafeMode = Boolean(
+    pathAdvice?.safe_mode || pathAdvice?.hazard?.level === 'block' || hazard?.level === 'block',
+  );
   const isBlockedForThisPath = isSafeMode && (pathType === 'donate' || pathType === 'sell');
+
+  const details = pathResult?.details;
+  const guidance = pathAdvice?.guidance;
+  const recycleStream = guidance?.recycle_stream || details?.stream || '';
+  const acceptingOrgTypes = guidance?.accepting_org_types ?? details?.accepting_org_types ?? [];
+  const prepSteps =
+    pathType === 'donate'
+      ? (guidance?.donate_prep ?? details?.prep ?? [])
+      : pathType === 'recycle'
+        ? (guidance?.recycle_prep ?? details?.prep ?? [])
+        : (details?.prep ?? []);
+  const donateNotIf = guidance?.donate_not_if ?? details?.not_if ?? [];
+  const sellTips = guidance?.sell_tips ?? details?.tips ?? [];
+  const hazardGuidance =
+    pathAdvice?.hazard_guidance ??
+    pathAdvice?.hazard?.guidance ??
+    details?.hazard_guidance ??
+    details?.guidance ??
+    hazard?.guidance ??
+    [];
 
   if (isBlockedForThisPath) {
     const fallbackHazard: HazardResult =
       hazard?.level === 'block'
         ? hazard
-        : {
-            level: 'block',
-            matches: [],
-            messages: ['Donating or selling this item is not safe.'],
-            guidance: [
-              'Only safe recycling and authorised disposal is allowed for hazardous items.',
-            ],
-          };
+        : pathAdvice?.hazard?.level === 'block'
+          ? pathAdvice.hazard
+          : {
+              level: 'block',
+              matches: [],
+              messages: ['Donating or selling this item is not safe.'],
+              guidance:
+                hazardGuidance.length > 0
+                  ? hazardGuidance
+                  : ['Only safe recycling and authorised disposal is allowed for hazardous items.'],
+            };
 
     return (
       <div className="space-y-6">
@@ -231,12 +333,14 @@ export function PathDetail({ pathType }: PathDetailProps) {
   }
 
   const meta = PATH_META[pathType];
-  const details = pathResult?.details ?? {};
-  const estValueLabel = formatInrRange(pathResult?.est_value_inr);
-  const hasCo2 =
-    typeof pathResult?.co2e_saved_kg === 'number' && Number.isFinite(pathResult.co2e_saved_kg);
-  const prepSteps = details.prep ?? [];
-  const hazardGuidance = details.hazard_guidance ?? details.guidance ?? hazard?.guidance ?? [];
+  const estValueLabel = formatInrRange(pathResult?.value_band_inr ?? pathResult?.est_value_inr);
+  const co2Kg = pathResult?.co2e_saved_kg;
+  const hasCo2 = typeof co2Kg === 'number' && Number.isFinite(co2Kg);
+  const itemLabel =
+    condition?.object ||
+    (pathAdvice?.category
+      ? `${pathAdvice.category}${pathAdvice.condition_label ? ` (${pathAdvice.condition_label})` : ''}`
+      : '');
 
   function togglePrepStep(index: number) {
     setCheckedPrep((prev) => ({ ...prev, [index]: !prev[index] }));
@@ -251,6 +355,7 @@ export function PathDetail({ pathType }: PathDetailProps) {
       setPathDraft(pathType, {
         title,
         description,
+        city,
         priceExpectedInr,
       });
       showToast('Sign in to publish your listing. You will return here right after.', 'info');
@@ -267,17 +372,34 @@ export function PathDetail({ pathType }: PathDetailProps) {
 
     const cleanTitle = title.trim();
     const cleanDescription = description.trim();
+    const cleanCity = city.trim();
     if (!cleanTitle) {
       setValidationError('Please enter a listing title.');
+      return;
+    }
+    if (cleanTitle.length > 100) {
+      setValidationError('Listing title must be 100 characters or fewer.');
       return;
     }
     if (!cleanDescription) {
       setValidationError('Please enter a listing description.');
       return;
     }
+    if (cleanDescription.length > 1000) {
+      setValidationError('Listing description must be 1000 characters or fewer.');
+      return;
+    }
+    if (!cleanCity) {
+      setValidationError('Please enter your city.');
+      return;
+    }
+    if (cleanCity.length > 100) {
+      setValidationError('City must be 100 characters or fewer.');
+      return;
+    }
 
     let parsedPrice: number | null = null;
-    if (priceExpectedInr.trim()) {
+    if (pathType === 'sell' && priceExpectedInr.trim()) {
       const numeric = Number(priceExpectedInr);
       if (!Number.isFinite(numeric) || numeric < 0) {
         setValidationError('Expected price must be a non-negative number.');
@@ -286,23 +408,27 @@ export function PathDetail({ pathType }: PathDetailProps) {
       parsedPrice = Math.round(numeric);
     }
 
+    if (!effectiveItemId) {
+      navigate('/paths', { replace: true });
+      return;
+    }
+
     setIsPublishing(true);
     try {
       const created = await createListing({
-        item_id: itemId!,
+        item_id: effectiveItemId,
         path: pathType,
         title: cleanTitle,
         description: cleanDescription,
-        ...(pathType === 'sell' || parsedPrice !== null
-          ? { price_expected_inr: parsedPrice }
-          : {}),
+        city: cleanCity,
+        ...(pathType === 'sell' ? { price_expected_inr: parsedPrice } : {}),
       });
       clearPathDraft(pathType);
       setPublishedListing(created);
       showToast('Your listing has been published!', 'info', 'Listing published');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setPathDraft(pathType, { title, description, priceExpectedInr });
+        setPathDraft(pathType, { title, description, city, priceExpectedInr });
         logout();
         showToast('Your session expired. Please sign in again.', 'error', 'Session expired');
         navigate('/login', { state: { from: location.pathname } });
@@ -331,7 +457,7 @@ export function PathDetail({ pathType }: PathDetailProps) {
               {meta.title}
             </h1>
             <p className="text-sm text-stone-600 sm:text-base">
-              {condition ? `${condition.object} · ${meta.subtitle}` : meta.subtitle}
+              {itemLabel ? `${itemLabel} · ${meta.subtitle}` : meta.subtitle}
             </p>
           </div>
         </div>
@@ -349,6 +475,7 @@ export function PathDetail({ pathType }: PathDetailProps) {
           title={adviceError.title}
           message={adviceError.message}
           kind={adviceError.kind}
+          onRetry={() => void reloadAdvice()}
         />
       )}
 
@@ -357,12 +484,14 @@ export function PathDetail({ pathType }: PathDetailProps) {
           hazard={
             hazard?.level === 'block'
               ? hazard
-              : {
-                  level: 'block',
-                  matches: [],
-                  messages: ['Hazardous item — follow safe recycling guidance strictly.'],
-                  guidance: hazardGuidance,
-                }
+              : pathAdvice?.hazard?.level === 'block'
+                ? pathAdvice.hazard
+                : {
+                    level: 'block',
+                    matches: [],
+                    messages: ['Hazardous item — follow safe recycling guidance strictly.'],
+                    guidance: hazardGuidance,
+                  }
           }
         />
       )}
@@ -386,13 +515,13 @@ export function PathDetail({ pathType }: PathDetailProps) {
                 </div>
               )}
 
-              {hasCo2 && (
+              {hasCo2 && typeof co2Kg === 'number' && (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
                   <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
                     Environmental impact
                   </p>
                   <p className="mt-1 text-2xl font-extrabold text-emerald-900">
-                    {pathResult!.co2e_saved_kg!.toFixed(1)} kg CO2e saved
+                    {co2Kg.toFixed(1)} kg CO2e saved
                   </p>
                   {pathResult?.co2_basis && (
                     <p className="mt-0.5 text-xs text-emerald-900/80">{pathResult.co2_basis}</p>
@@ -407,9 +536,9 @@ export function PathDetail({ pathType }: PathDetailProps) {
             <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
               <div>
                 <h2 className="text-base font-bold text-stone-900">Accepting organisation types</h2>
-                {details.accepting_org_types && details.accepting_org_types.length > 0 ? (
+                {acceptingOrgTypes.length > 0 ? (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {details.accepting_org_types.map((org) => (
+                    {acceptingOrgTypes.map((org) => (
                       <span
                         key={org}
                         className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-semibold capitalize text-teal-900"
@@ -448,11 +577,11 @@ export function PathDetail({ pathType }: PathDetailProps) {
                 </div>
               )}
 
-              {details.not_if && details.not_if.length > 0 && (
+              {donateNotIf.length > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
                   <h2 className="font-bold">What NOT to donate</h2>
                   <ul className="mt-1.5 space-y-1">
-                    {details.not_if.map((cond, idx) => (
+                    {donateNotIf.map((cond, idx) => (
                       <li key={`not-if-${idx}`} className="flex items-start gap-2">
                         <span aria-hidden="true" className="font-bold">
                           ×
@@ -467,11 +596,11 @@ export function PathDetail({ pathType }: PathDetailProps) {
           )}
 
           {/* Sell-specific tips */}
-          {pathType === 'sell' && details.tips && details.tips.length > 0 && (
+          {pathType === 'sell' && sellTips.length > 0 && (
             <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
               <h2 className="text-base font-bold text-stone-900">Selling tips</h2>
               <ul className="mt-2 space-y-1.5 text-sm text-stone-700">
-                {details.tips.map((tip, idx) => (
+                {sellTips.map((tip, idx) => (
                   <li key={`sell-tip-${idx}`} className="flex items-start gap-2">
                     <span aria-hidden="true" className="mt-0.5 font-bold text-amber-700">
                       •
@@ -489,7 +618,7 @@ export function PathDetail({ pathType }: PathDetailProps) {
               <div>
                 <h2 className="text-base font-bold text-stone-900">Recycling stream</h2>
                 <p className="mt-1 inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-sm font-semibold capitalize text-sky-900">
-                  {details.stream || 'Dry waste / local recycler'}
+                  {recycleStream || 'Dry waste / local recycler'}
                 </p>
               </div>
 
@@ -580,7 +709,7 @@ export function PathDetail({ pathType }: PathDetailProps) {
                 {(pathType === 'donate' || pathType === 'recycle') && (
                   <p className="mt-1 text-sm font-medium text-emerald-800">
                     Partners in your city will see this
-                    {user?.city ? ` (${user.city})` : ''}.
+                    {city.trim() ? ` (${city.trim()})` : ''}.
                   </p>
                 )}
               </div>
@@ -594,7 +723,10 @@ export function PathDetail({ pathType }: PathDetailProps) {
                   type="text"
                   maxLength={100}
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    dirtyFieldsRef.current.title = true;
+                    setTitle(e.target.value);
+                  }}
                   placeholder="Enter a clear title for your item"
                   className="mt-1.5 min-h-[44px] w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                 />
@@ -612,10 +744,38 @@ export function PathDetail({ pathType }: PathDetailProps) {
                   rows={3}
                   maxLength={1000}
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => {
+                    dirtyFieldsRef.current.description = true;
+                    setDescription(e.target.value);
+                  }}
                   placeholder="Describe condition, dimensions, and pickup notes"
                   className="mt-1.5 w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                 />
+              </div>
+
+              <div>
+                <label htmlFor="listing-city" className="block text-sm font-semibold text-stone-800">
+                  City <span className="text-red-700">*</span>
+                </label>
+                <input
+                  id="listing-city"
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={city}
+                  onChange={(e) => {
+                    setCityEdited(true);
+                    setCity(e.target.value);
+                  }}
+                  placeholder="e.g. Bengaluru"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200 sm:max-w-xs"
+                />
+                {isAuthenticated && !user?.city?.trim() && (
+                  <p className="mt-1 text-xs text-amber-800">
+                    Your account does not have a city saved yet. Please enter your city so local
+                    buyers or partners can find this listing.
+                  </p>
+                )}
               </div>
 
               {pathType === 'sell' && (
@@ -632,7 +792,10 @@ export function PathDetail({ pathType }: PathDetailProps) {
                     min={0}
                     step={5}
                     value={priceExpectedInr}
-                    onChange={(e) => setPriceExpectedInr(e.target.value)}
+                    onChange={(e) => {
+                      dirtyFieldsRef.current.price = true;
+                      setPriceExpectedInr(e.target.value);
+                    }}
                     placeholder={defaultMidPrice || 'e.g. 250'}
                     className="mt-1.5 min-h-[44px] w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200 sm:max-w-xs"
                   />

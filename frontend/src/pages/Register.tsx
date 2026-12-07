@@ -48,8 +48,8 @@ export function Register() {
       setValidationError('Please enter a valid email address.');
       return;
     }
-    if (password.length < 6) {
-      setValidationError('Password must be at least 6 characters long.');
+    if (password.length < 8) {
+      setValidationError('Password must be at least 8 characters long.');
       return;
     }
     if (!city.trim()) {
@@ -182,7 +182,7 @@ export function Register() {
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="At least 6 characters"
+            placeholder="At least 8 characters"
             className="mt-1.5 min-h-[44px] w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
           />
         </div>
