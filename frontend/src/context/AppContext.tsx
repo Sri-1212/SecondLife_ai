@@ -14,6 +14,51 @@ import type {
   UserProfile,
 } from '../types';
 
+const ITEM_ID_STORAGE_KEY = 'secondlife_item_id';
+const PATH_GOAL_STORAGE_KEY = 'secondlife_path_goal';
+const VALID_PATH_GOALS: PathGoal[] = ['balanced', 'money', 'help', 'eco', 'creative'];
+
+function readStoredItemId(): string | null {
+  try {
+    const raw = window.localStorage.getItem(ITEM_ID_STORAGE_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredItemId(id: string | null): void {
+  try {
+    if (id && id.trim()) {
+      window.localStorage.setItem(ITEM_ID_STORAGE_KEY, id.trim());
+    } else {
+      window.localStorage.removeItem(ITEM_ID_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore localStorage failures in restricted environments
+  }
+}
+
+function readStoredPathGoal(): PathGoal {
+  try {
+    const raw = window.localStorage.getItem(PATH_GOAL_STORAGE_KEY);
+    if (raw && VALID_PATH_GOALS.includes(raw as PathGoal)) {
+      return raw as PathGoal;
+    }
+  } catch {
+    // Ignore localStorage failures
+  }
+  return 'balanced';
+}
+
+function writeStoredPathGoal(goal: PathGoal): void {
+  try {
+    window.localStorage.setItem(PATH_GOAL_STORAGE_KEY, goal);
+  } catch {
+    // Ignore localStorage failures
+  }
+}
+
 export const DEFAULT_PROFILE: UserProfile = {
   budget_inr: 300,
   tools: [],
@@ -27,6 +72,7 @@ export const DEFAULT_PROFILE: UserProfile = {
 export interface ListingDraft {
   title: string;
   description: string;
+  city?: string;
   priceExpectedInr: string;
 }
 
@@ -66,7 +112,7 @@ const AppContext = createContext<AppContextValue | undefined>(undefined);
 /** Shared state provider across Upload, Paths, Profile, Results, Plan, and History routes. */
 export function AppProvider({ children }: { children: ReactNode }) {
   const [sessionId, setSessionId] = useState<string>(() => getSessionId());
-  const [itemId, setItemId] = useState<string | null>(null);
+  const [itemId, setItemIdState] = useState<string | null>(() => readStoredItemId());
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [condition, setCondition] = useState<ConditionReport | null>(null);
@@ -77,9 +123,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [rejectedIdeas, setRejectedIdeas] = useState<RejectedIdea[]>([]);
   const [selectedIdea, setSelectedIdea] = useState<RankedIdea | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
-  const [pathGoal, setPathGoal] = useState<PathGoal>('balanced');
+  const [pathGoal, setPathGoalState] = useState<PathGoal>(() => readStoredPathGoal());
   const [pathAdvice, setPathAdvice] = useState<PathAdvice | null>(null);
   const [pathDrafts, setPathDrafts] = useState<Partial<Record<ListingPath, ListingDraft>>>({});
+
+  function setItemId(nextId: string | null) {
+    setItemIdState(nextId);
+    writeStoredItemId(nextId);
+  }
+
+  function setPathGoal(goal: PathGoal) {
+    setPathGoalState(goal);
+    writeStoredPathGoal(goal);
+  }
 
   function setAnalysisResult(result: AnalyzeResponse) {
     setSessionId(result.session_id || getSessionId());

@@ -58,7 +58,9 @@ import type {
 export { ApiError };
 export type { ApiErrorKind, FriendlyErrorInfo };
 
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const API_BASE = (
+  (import.meta.env.VITE_API_URL as string | undefined)?.trim() || 'http://localhost:8000'
+).replace(/\/+$/, '');
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const SESSION_STORAGE_KEY = 'secondlife_session_id';
 const AUTH_TOKEN_STORAGE_KEY = 'secondlife_auth_token';
@@ -166,6 +168,107 @@ export function getSessionId(): string {
   }
 }
 
+function humanizeFieldError(field: string, rawMsg: string): string {
+  const f = field.trim().toLowerCase();
+  const m = rawMsg.replace(/^value error,\s*/i, '').trim();
+  const ml = m.toLowerCase();
+
+  if (f === 'city') {
+    if (ml.includes('required') || ml.includes('at least 1') || ml.includes('empty')) {
+      return 'Please enter your city.';
+    }
+    if (ml.includes('at most 100')) {
+      return 'City must be 100 characters or fewer.';
+    }
+  }
+  if (f === 'title') {
+    if (ml.includes('required') || ml.includes('at least 1')) {
+      return 'Please enter a listing title.';
+    }
+    if (ml.includes('at most 100')) {
+      return 'Listing title must be 100 characters or fewer.';
+    }
+  }
+  if (f === 'description' && ml.includes('at most 1000')) {
+    return 'Listing description must be 1000 characters or fewer.';
+  }
+  if (f === 'price_expected_inr' || f === 'offer_price_inr') {
+    return 'Price must be a valid non-negative number.';
+  }
+  if (f === 'email') {
+    return 'Please enter a valid email address.';
+  }
+  if (f === 'password' && ml.includes('at least 8')) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (f === 'org_name') {
+    return 'Please enter your organisation name.';
+  }
+  if (f === 'org_type') {
+    return 'Please choose an organisation type.';
+  }
+  if (f === 'item_id') {
+    return 'Item reference is missing. Please inspect an item first.';
+  }
+  if (f === 'path') {
+    return 'Please select a valid listing path (donate, sell, or recycle).';
+  }
+
+  if (!f) {
+    return m || 'Please check your input and try again.';
+  }
+  const label = f.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+  return m ? `${label}: ${m}` : `${label} is invalid.`;
+}
+
+function formatValidationMessage(payload: unknown, rawMessage: string): string {
+  if (payload && typeof payload === 'object') {
+    const detail = (payload as Record<string, unknown>).detail;
+    if (Array.isArray(detail) && detail.length > 0) {
+      const formatted = detail
+        .map((entry) => {
+          if (entry && typeof entry === 'object') {
+            const rec = entry as { loc?: unknown[]; msg?: unknown };
+            const locParts = Array.isArray(rec.loc)
+              ? rec.loc.map(String).filter((part) => part !== 'body')
+              : [];
+            const field = locParts[locParts.length - 1] ?? '';
+            const msg = typeof rec.msg === 'string' ? rec.msg : '';
+            return humanizeFieldError(field, msg);
+          }
+          return typeof entry === 'string' ? entry : '';
+        })
+        .filter(Boolean);
+      if (formatted.length > 0) {
+        return formatted.join(' ');
+      }
+    }
+  }
+
+  const trimmed = rawMessage.trim();
+  if (!trimmed || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return 'Please check the form fields and try again.';
+  }
+
+  const parts = trimmed
+    .split(/\s*;\s*/)
+    .map((part) => {
+      const colonIdx = part.indexOf(':');
+      if (colonIdx > 0) {
+        const field = part.slice(0, colonIdx).trim();
+        const msg = part.slice(colonIdx + 1).trim();
+        if (/^[a-z0-9_.]+$/i.test(field)) {
+          const leafField = field.split('.').pop() || field;
+          return humanizeFieldError(leafField, msg);
+        }
+      }
+      return humanizeFieldError('', part);
+    })
+    .filter(Boolean);
+
+  return parts.length > 0 ? parts.join(' ') : 'Please check the form fields and try again.';
+}
+
 function extractRawMessage(payload: unknown): string {
   if (!payload || typeof payload !== 'object') {
     return '';
@@ -233,6 +336,14 @@ function buildApiError(payload: unknown, status: number, statusText: string, pat
     return new ApiError(
       rawMessage || 'This action conflicts with the current state.',
       'conflict',
+      status,
+    );
+  }
+
+  if (status === 422) {
+    return new ApiError(
+      formatValidationMessage(payload, rawMessage),
+      'bad_request',
       status,
     );
   }

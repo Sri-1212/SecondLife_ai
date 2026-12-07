@@ -126,6 +126,37 @@ def test_register_login_me_and_no_password_hash_leaked():
         assert "password_hash" not in me_ok.json()
 
 
+def test_register_login_me_with_returned_access_token():
+    with TestClient(main.app) as client:
+        reg = client.post(
+            "/api/auth/register",
+            json={
+                "email": "roundtrip@example.com",
+                "password": "password123",
+                "role": "citizen",
+                "city": "Bengaluru",
+            },
+        )
+        assert reg.status_code == 201
+
+        login = client.post(
+            "/api/auth/login",
+            json={"email": "roundtrip@example.com", "password": "password123"},
+        )
+        assert login.status_code == 200
+        login_data = login.json()
+        assert login_data["token_type"] == "bearer"
+        token = login_data["access_token"]
+        assert isinstance(token, str) and len(token) > 0
+
+        me = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert me.status_code == 200
+        assert me.json()["email"] == "roundtrip@example.com"
+
+
 def test_duplicate_email_returns_409():
     payload = {
         "email": "dup@example.com",

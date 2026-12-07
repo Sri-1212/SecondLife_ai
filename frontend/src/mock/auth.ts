@@ -107,7 +107,7 @@ export async function mockRegister(payload: RegisterPayload): Promise<AuthRespon
   };
 
   saveMockUsers([...users, { user: newUser, password: payload.password }]);
-  return { token: buildMockToken(newUser), user: newUser };
+  return { access_token: buildMockToken(newUser), token_type: 'bearer', user: newUser };
 }
 
 export async function mockLogin(payload: LoginPayload): Promise<AuthResponse> {
@@ -117,13 +117,15 @@ export async function mockLogin(payload: LoginPayload): Promise<AuthResponse> {
 
   if (found) {
     if (found.password !== payload.password) {
-      throw new Error('Invalid email or password.');
+      throw new ApiError('Invalid email or password.', 'unauthorized', 401);
     }
-    return { token: buildMockToken(found.user), user: found.user };
+    return { access_token: buildMockToken(found.user), token_type: 'bearer', user: found.user };
   }
 
-  throw new Error(
+  throw new ApiError(
     'No mock account found for that email. Try citizen@demo.local, partner@demo.local, pending@demo.local (password123) or register a new account.',
+    'unauthorized',
+    401,
   );
 }
 

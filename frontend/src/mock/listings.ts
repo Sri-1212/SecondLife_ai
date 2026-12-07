@@ -116,17 +116,25 @@ export async function mockCreateListing(
 
   const condition_label = itemKey.includes('block') || itemKey.includes('hazard') ? 'poor' : 'good';
 
+  const cleanCity = (payload.city || '').trim();
+  if (!cleanCity) {
+    throw new ApiError('Please enter your city.', 'bad_request', 422);
+  }
+  if (!payload.title.trim()) {
+    throw new ApiError('Please enter a listing title.', 'bad_request', 422);
+  }
+
   const created: Listing = {
     id: `listing-${Date.now()}`,
     user_id: user.id,
     item_id: payload.item_id,
     path: payload.path,
-    title: payload.title,
-    description: payload.description,
+    title: payload.title.trim(),
+    description: payload.description.trim(),
     category,
     condition_label,
-    city: user.city || 'Bengaluru',
-    price_expected_inr: payload.price_expected_inr ?? null,
+    city: cleanCity,
+    price_expected_inr: payload.path === 'sell' ? (payload.price_expected_inr ?? null) : null,
     status: 'open',
     claimed_offer_id: null,
     offers_count: 0,
@@ -230,8 +238,8 @@ export async function mockCreateOffer(
     listing_path: listing.path,
     city: listing.city,
     partner_id: user.id,
-    partner_name: user.name,
-    org_name: user.org_name || user.name,
+    partner_name: user.name || user.email,
+    org_name: user.org_name || user.name || user.email,
     org_type: user.org_type || 'recycler',
     message: payload.message,
     offer_price_inr: payload.offer_price_inr ?? null,
