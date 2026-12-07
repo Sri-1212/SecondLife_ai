@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 import hashlib
 import logging
+import math
 import re
 import secrets
 import smtplib
@@ -41,21 +42,115 @@ class RegisterRequest(BaseModel):
     org_name: str | None = None
     org_type: Literal["ngo", "recycler", "buyer"] | None = None
     city: str = ""
+    lat: float | None = None
+    lng: float | None = None
+    address_text: str | None = None
+    accepts_categories: list[str] | None = None
+    opening_hours: str | None = None
+    public_phone: str | None = None
+    source_url: str | None = None
+    verified_on: str | None = None
 
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
         """Normalize and validate basic email format."""
         cleaned = value.strip().lower()
-        if not EMAIL_RE.match(cleaned):
+        if len(cleaned) > 254 or not EMAIL_RE.match(cleaned):
             raise ValueError("Please enter a valid email address.")
         return cleaned
 
     @field_validator("city")
     @classmethod
     def clean_city(cls, value: str) -> str:
-        """Trim city name."""
-        return value.strip()
+        """Trim city name and enforce max length."""
+        cleaned = value.strip()
+        if len(cleaned) > 100:
+            raise ValueError("city must be at most 100 characters.")
+        return cleaned
+
+    @field_validator("lat")
+    @classmethod
+    def validate_lat(cls, value: float | None) -> float | None:
+        """Validate latitude is finite and within -90..90."""
+        if value is None:
+            return None
+        num = float(value)
+        if not math.isfinite(num) or num < -90.0 or num > 90.0:
+            raise ValueError("lat must be between -90 and 90.")
+        return num
+
+    @field_validator("lng")
+    @classmethod
+    def validate_lng(cls, value: float | None) -> float | None:
+        """Validate longitude is finite and within -180..180."""
+        if value is None:
+            return None
+        num = float(value)
+        if not math.isfinite(num) or num < -180.0 or num > 180.0:
+            raise ValueError("lng must be between -180 and 180.")
+        return num
+
+    @staticmethod
+    def _validate_optional_text(value: str | None, field_name: str, max_len: int) -> str | None:
+        """Trim optional text, normalize empty strings to None, and check max length."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if len(cleaned) > max_len:
+            raise ValueError(f"{field_name} must be at most {max_len} characters.")
+        return cleaned if cleaned else None
+
+    @field_validator("org_name")
+    @classmethod
+    def clean_org_name(cls, value: str | None) -> str | None:
+        return cls._validate_optional_text(value, "org_name", 150)
+
+    @field_validator("address_text")
+    @classmethod
+    def clean_address_text(cls, value: str | None) -> str | None:
+        return cls._validate_optional_text(value, "address_text", 300)
+
+    @field_validator("opening_hours")
+    @classmethod
+    def clean_opening_hours(cls, value: str | None) -> str | None:
+        return cls._validate_optional_text(value, "opening_hours", 120)
+
+    @field_validator("public_phone")
+    @classmethod
+    def clean_public_phone(cls, value: str | None) -> str | None:
+        return cls._validate_optional_text(value, "public_phone", 30)
+
+    @field_validator("source_url")
+    @classmethod
+    def clean_source_url(cls, value: str | None) -> str | None:
+        return cls._validate_optional_text(value, "source_url", 300)
+
+    @field_validator("verified_on")
+    @classmethod
+    def clean_verified_on(cls, value: str | None) -> str | None:
+        return cls._validate_optional_text(value, "verified_on", 40)
+
+    @field_validator("accepts_categories")
+    @classmethod
+    def clean_accepts_categories(cls, value: list[str] | None) -> list[str] | None:
+        """Validate list length, normalize category names, and deduplicate."""
+        if value is None:
+            return None
+        if len(value) > 20:
+            raise ValueError("accepts_categories can contain at most 20 categories.")
+        seen: set[str] = set()
+        cleaned: list[str] = []
+        for item in value:
+            cat = item.strip().lower()
+            if not cat:
+                raise ValueError("accepts_categories cannot contain blank entries.")
+            if len(cat) > 50:
+                raise ValueError("Each category in accepts_categories must be at most 50 characters.")
+            if cat not in seen:
+                seen.add(cat)
+                cleaned.append(cat)
+        return cleaned
 
     @model_validator(mode="after")
     def validate_partner_fields(self) -> "RegisterRequest":
@@ -69,9 +164,17 @@ class RegisterRequest(BaseModel):
                 raise ValueError("Partners must provide city.")
             self.org_name = self.org_name.strip()
         else:
-            # Keep citizen records clean without organisation fields.
+            # Keep citizen records clean without organisation or location fields.
             self.org_name = None
             self.org_type = None
+            self.lat = None
+            self.lng = None
+            self.address_text = None
+            self.accepts_categories = None
+            self.opening_hours = None
+            self.public_phone = None
+            self.source_url = None
+            self.verified_on = None
         return self
 
 
@@ -99,6 +202,14 @@ class UserPublic(BaseModel):
     city: str = ""
     verified: bool = False
     created_at: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    address_text: str | None = None
+    accepts_categories: list[str] | None = None
+    opening_hours: str | None = None
+    public_phone: str | None = None
+    source_url: str | None = None
+    verified_on: str | None = None
 
 
 class AuthResponse(BaseModel):
@@ -129,6 +240,14 @@ def register(req: RegisterRequest) -> AuthResponse:
             org_name=req.org_name,
             org_type=req.org_type,
             verified=verified,
+            lat=req.lat,
+            lng=req.lng,
+            address_text=req.address_text,
+            accepts_categories=req.accepts_categories,
+            opening_hours=req.opening_hours,
+            public_phone=req.public_phone,
+            source_url=req.source_url,
+            verified_on=req.verified_on,
         )
     except sqlite3.IntegrityError as exc:
         raise HTTPException(

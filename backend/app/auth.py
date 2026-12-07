@@ -59,6 +59,14 @@ def sanitize_user(user: dict) -> dict:
         "city": user.get("city", ""),
         "verified": bool(user.get("verified", 0)),
         "created_at": user.get("created_at"),
+        "lat": user.get("lat"),
+        "lng": user.get("lng"),
+        "address_text": user.get("address_text"),
+        "accepts_categories": db.parse_categories_or_none(user.get("accepts_categories")),
+        "opening_hours": user.get("opening_hours"),
+        "public_phone": user.get("public_phone"),
+        "source_url": user.get("source_url"),
+        "verified_on": user.get("verified_on"),
     }
 
 

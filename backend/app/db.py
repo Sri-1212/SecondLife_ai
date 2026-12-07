@@ -135,6 +135,14 @@ def init_db() -> None:
                 city TEXT NOT NULL DEFAULT '',
                 verified INTEGER NOT NULL DEFAULT 0,
                 password_changed_at TEXT,
+                lat REAL,
+                lng REAL,
+                address_text TEXT,
+                accepts_categories TEXT,
+                opening_hours TEXT,
+                public_phone TEXT,
+                source_url TEXT,
+                verified_on TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -189,6 +197,18 @@ def init_db() -> None:
         }
         if "password_changed_at" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN password_changed_at TEXT")
+        for col_name, col_type in (
+            ("lat", "REAL"),
+            ("lng", "REAL"),
+            ("address_text", "TEXT"),
+            ("accepts_categories", "TEXT"),
+            ("opening_hours", "TEXT"),
+            ("public_phone", "TEXT"),
+            ("source_url", "TEXT"),
+            ("verified_on", "TEXT"),
+        ):
+            if col_name not in user_cols:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
 
         item_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(items)").fetchall()
@@ -268,6 +288,53 @@ def insert_item(
         )
 
 
+def _clean_optional_text(value: str | None) -> str | None:
+    """Trim optional string fields and normalize blanks to None."""
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    return cleaned if cleaned else None
+
+
+def serialize_categories(value: list[str] | str | None) -> str | None:
+    """Serialize partner category list as a JSON array string (or None when unset)."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        try:
+            parsed = json.loads(stripped)
+            if isinstance(parsed, list):
+                items = [str(item).strip().lower() for item in parsed if str(item).strip()]
+                return json.dumps(items)
+        except json.JSONDecodeError:
+            pass
+        items = [part.strip().lower() for part in stripped.split(",") if part.strip()]
+        return json.dumps(items)
+    items = [str(item).strip().lower() for item in value if str(item).strip()]
+    return json.dumps(items)
+
+
+def parse_categories_or_none(raw: str | list | None) -> list[str] | None:
+    """Parse stored accepts_categories JSON string into a normalized list (or None)."""
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        return [str(item).strip().lower() for item in raw if str(item).strip()]
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, list):
+            return [str(item).strip().lower() for item in parsed if str(item).strip()]
+    except json.JSONDecodeError:
+        pass
+    return [part.strip().lower() for part in text.split(",") if part.strip()]
+
+
 def create_user(
     email: str,
     password_hash: str,
@@ -277,30 +344,99 @@ def create_user(
     org_type: str | None = None,
     verified: int | bool = 0,
     user_id: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    address_text: str | None = None,
+    accepts_categories: list[str] | str | None = None,
+    opening_hours: str | None = None,
+    public_phone: str | None = None,
+    source_url: str | None = None,
+    verified_on: str | None = None,
 ) -> dict:
     """Insert a citizen or partner user row and return the created record."""
     uid = user_id or str(uuid.uuid4())
     normalized_email = email.strip().lower()
+    cats_json = serialize_categories(accepts_categories)
     with get_connection() as conn:
         conn.execute(
             """
-            INSERT INTO users (id, email, password_hash, role, org_name, org_type, city, verified)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (
+                id, email, password_hash, role, org_name, org_type, city, verified,
+                lat, lng, address_text, accepts_categories,
+                opening_hours, public_phone, source_url, verified_on
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 uid,
                 normalized_email,
                 password_hash,
                 role,
-                org_name.strip() if isinstance(org_name, str) and org_name.strip() else None,
+                _clean_optional_text(org_name),
                 org_type,
                 city.strip(),
                 1 if verified else 0,
+                float(lat) if lat is not None else None,
+                float(lng) if lng is not None else None,
+                _clean_optional_text(address_text),
+                cats_json,
+                _clean_optional_text(opening_hours),
+                _clean_optional_text(public_phone),
+                _clean_optional_text(source_url),
+                _clean_optional_text(verified_on),
             ),
         )
     created = get_user(uid)
     assert created is not None
     return created
+
+
+def update_partner_location(
+    email: str,
+    lat: float,
+    lng: float,
+    address_text: str | None = None,
+    accepts_categories: list[str] | str | None = None,
+) -> dict | None:
+    """Update a partner's coordinates, address_text, and accepts_categories JSON list."""
+    normalized_email = email.strip().lower()
+    cats_json = serialize_categories(accepts_categories if accepts_categories is not None else [])
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE users
+            SET lat = ?, lng = ?, address_text = ?, accepts_categories = ?
+            WHERE LOWER(email) = ?
+            """,
+            (
+                float(lat),
+                float(lng),
+                _clean_optional_text(address_text),
+                cats_json,
+                normalized_email,
+            ),
+        )
+    return get_user_by_email(normalized_email)
+
+
+def get_verified_partners_by_org_type(org_type: str) -> list[dict]:
+    """Fetch verified partners of the given org_type that have coordinates set."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                id, org_name, org_type, lat, lng, address_text,
+                accepts_categories, opening_hours, public_phone, source_url, verified_on
+            FROM users
+            WHERE role = 'partner'
+              AND verified = 1
+              AND org_type = ?
+              AND lat IS NOT NULL
+              AND lng IS NOT NULL
+            """,
+            (org_type,),
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def get_user_by_email(email: str) -> dict | None:

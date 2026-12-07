@@ -22,6 +22,7 @@ from app.routers.auth import router as auth_router
 from app.routers.impact import router as impact_router
 from app.routers.listings import router as listings_router
 from app.routers.market import router as market_router
+from app.routers.partners import router as partners_router
 from app.routers.paths import router as paths_router
 
 logging.basicConfig(level=logging.INFO)
@@ -183,6 +184,7 @@ app.include_router(auth_router)
 app.include_router(paths_router)
 app.include_router(listings_router)
 app.include_router(market_router)
+app.include_router(partners_router)
 app.include_router(impact_router)
 
 
