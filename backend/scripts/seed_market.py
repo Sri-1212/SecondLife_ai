@@ -1,10 +1,12 @@
 """Seed demo citizen accounts and ~30 safe marketplace sell listings from eval/images + Pillow placeholders."""
 
+import argparse
 import csv
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import secrets
 import shutil
+import string
 import sys
 import uuid
 
@@ -416,38 +418,106 @@ def _insert_seeded_listing(
         )
 
 
+def _generate_demo_password(length: int = 16) -> str:
+    """Generate a random alphanumeric password of at least 12 characters using secrets."""
+    if length < 12:
+        length = 12
+    alphabet = string.ascii_letters + string.digits
+    chars = [
+        secrets.choice(string.ascii_lowercase),
+        secrets.choice(string.ascii_uppercase),
+        secrets.choice(string.digits),
+        *(secrets.choice(alphabet) for _ in range(length - 3)),
+    ]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
+def _update_demo_citizen_password(user_id: str, password_hash: str) -> None:
+    """Update password_hash for a single demo citizen account only."""
+    with db.get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ? AND role = 'citizen'",
+            (password_hash, user_id),
+        )
+
+
+def _count_existing_seed_listings() -> int:
+    """Count existing seeded listings without modifying any listing row."""
+    with db.get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt
+            FROM items i
+            INNER JOIN listings l ON l.item_id = i.id
+            WHERE i.session_id LIKE 'seed-market:%'
+            """
+        ).fetchone()
+    return int(row["cnt"] or 0) if row else 0
+
+
 def seed_market(
     images_dir: Path = DEFAULT_EVAL_IMAGES_DIR,
     labels_csv: Path = DEFAULT_EVAL_LABELS_CSV,
     uploads_dir: Path | None = None,
     target_count: int = TARGET_LISTING_COUNT,
+    reset_passwords: bool = False,
+    password: str | None = None,
 ) -> dict:
-    """Seed 6 demo citizen accounts and ~30 safe sell listings into SQLite and uploads/."""
+    """Seed 6 demo citizen accounts and ~30 safe sell listings, or reset demo citizen passwords."""
+    if password is not None and len(password) < 8:
+        raise ValueError("Password must be at least 8 characters long.")
+
     db.init_db()
     resolved_uploads = Path(uploads_dir) if uploads_dir is not None else Path(api_router.UPLOADS_DIR)
-    resolved_uploads.mkdir(parents=True, exist_ok=True)
+    if not reset_passwords:
+        resolved_uploads.mkdir(parents=True, exist_ok=True)
 
-    demo_password = secrets.token_urlsafe(12)
-    password_hash = auth.hash_password(demo_password)
+    demo_password = password if password is not None else _generate_demo_password()
 
     users_created = 0
     users_skipped = 0
+    passwords_reset = 0
+    applied_emails: list[str] = []
     citizen_users: list[dict] = []
     for citizen in DEMO_CITIZENS:
         existing = db.get_user_by_email(citizen["email"])
         if existing is None:
             created_user = db.create_user(
                 email=citizen["email"],
-                password_hash=password_hash,
+                password_hash=auth.hash_password(demo_password),
                 role="citizen",
                 city=citizen["city"],
                 verified=1,
             )
             citizen_users.append(created_user)
             users_created += 1
+            applied_emails.append(citizen["email"])
+        elif reset_passwords:
+            if existing.get("role") == "citizen":
+                _update_demo_citizen_password(existing["id"], auth.hash_password(demo_password))
+                passwords_reset += 1
+                applied_emails.append(citizen["email"])
+            citizen_users.append(existing)
         else:
             citizen_users.append(existing)
             users_skipped += 1
+
+    if reset_passwords:
+        skipped_listings = _count_existing_seed_listings()
+        return {
+            "demo_password": demo_password if applied_emails else None,
+            "applied_emails": applied_emails,
+            "passwords_reset": passwords_reset,
+            "users_created": users_created,
+            "users_skipped": users_skipped,
+            "listings_created": 0,
+            "listings_skipped": skipped_listings,
+            "hazard_skipped": 0,
+            "photos_copied": 0,
+            "placeholders_generated": 0,
+            "total_available": skipped_listings,
+        }
 
     labels = _load_labels(labels_csv)
     image_files = (
@@ -608,7 +678,9 @@ def seed_market(
         slot_idx += 1
 
     return {
-        "demo_password": demo_password if users_created > 0 else None,
+        "demo_password": demo_password if applied_emails else None,
+        "applied_emails": applied_emails,
+        "passwords_reset": passwords_reset,
         "users_created": users_created,
         "users_skipped": users_skipped,
         "listings_created": listings_created,
@@ -620,17 +692,50 @@ def seed_market(
     }
 
 
-def main() -> int:
-    summary = seed_market()
-    print("Marketplace demo seeding complete:")
-    print(f"  Demo citizens created: {summary['users_created']} (skipped existing: {summary['users_skipped']})")
-    for citizen in DEMO_CITIZENS:
-        print(f"    - {citizen['name']} | {citizen['email']} | city={citizen['city']}")
+def _build_arg_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser for seed_market.py."""
+    parser = argparse.ArgumentParser(
+        description="Seed SecondLife AI demo citizen accounts and marketplace sell listings."
+    )
+    parser.add_argument(
+        "--reset-passwords",
+        action="store_true",
+        help="Reset passwords on the 6 demo citizen accounts without modifying other users or listings.",
+    )
+    parser.add_argument(
+        "--password",
+        default=None,
+        help="Optional custom password (minimum 8 characters) to use instead of a random password.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_arg_parser()
+    args = parser.parse_args(argv)
+    if args.password is not None and len(args.password) < 8:
+        parser.error("--password must be at least 8 characters long.")
+
+    summary = seed_market(reset_passwords=args.reset_passwords, password=args.password)
+    header = (
+        "Marketplace demo password reset complete:"
+        if args.reset_passwords
+        else "Marketplace demo seeding complete:"
+    )
+    print(header)
+    print(
+        f"  Passwords reset: {summary['passwords_reset']} | "
+        f"Demo citizens created: {summary['users_created']} "
+        f"(skipped existing: {summary['users_skipped']})"
+    )
     if summary["demo_password"]:
         print(
             "  Shared demo citizen password (printed once, not saved to any file): "
             f"{summary['demo_password']}"
         )
+        print("  Applies to demo citizen emails:")
+        for email in summary["applied_emails"]:
+            print(f"    - {email}")
     else:
         print("  Existing demo citizen accounts kept with their previously set password.")
 
@@ -639,10 +744,11 @@ def main() -> int:
         f"skipped existing: {summary['listings_skipped']} | "
         f"hazard items skipped: {summary['hazard_skipped']}"
     )
-    print(
-        f"  Real photos copied to backend/uploads: {summary['photos_copied']} | "
-        f"Pillow placeholders generated: {summary['placeholders_generated']}"
-    )
+    if not args.reset_passwords:
+        print(
+            f"  Real photos copied to backend/uploads: {summary['photos_copied']} | "
+            f"Pillow placeholders generated: {summary['placeholders_generated']}"
+        )
     print("\nCommands to run:")
     print("  Backend:  cd backend && .\\.venv\\Scripts\\uvicorn app.main:app --reload")
     print("  Frontend: cd frontend && npm run dev")
