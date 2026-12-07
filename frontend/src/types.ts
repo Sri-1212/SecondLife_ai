@@ -377,3 +377,33 @@ export interface BuyRequestPayload {
   offer_price_inr?: number | null;
   contact_note: string;
 }
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
+export interface ChangePasswordResponse {
+  status: string;
+  detail?: string;
+  access_token?: string;
+  token_type?: string;
+}
+
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+}
+
+export interface ResetPasswordPayload {
+  token: string;
+  new_password: string;
+}
+
+export interface ResetPasswordResponse {
+  status: string;
+  message: string;
+}

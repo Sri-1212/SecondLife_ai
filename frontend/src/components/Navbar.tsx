@@ -20,11 +20,13 @@ const CITIZEN_LINKS: NavLinkDef[] = [
   { to: '/market', label: 'Marketplace' },
   { to: '/my-listings', label: 'My listings' },
   { to: '/impact', label: 'Impact' },
+  { to: '/account', label: 'Account' },
 ];
 
 const PARTNER_LINKS: NavLinkDef[] = [
   { to: '/market', label: 'Marketplace' },
   { to: '/partner', label: 'Partner dashboard' },
+  { to: '/account', label: 'Account' },
 ];
 
 /** Top navigation bar adapting links by authentication status and role. */

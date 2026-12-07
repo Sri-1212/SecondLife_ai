@@ -1,7 +1,19 @@
 import { ApiError } from '../errors';
-import type { AuthResponse, LoginPayload, RegisterPayload, User } from '../types';
+import type {
+  AuthResponse,
+  ChangePasswordPayload,
+  ChangePasswordResponse,
+  ForgotPasswordPayload,
+  ForgotPasswordResponse,
+  LoginPayload,
+  RegisterPayload,
+  ResetPasswordPayload,
+  ResetPasswordResponse,
+  User,
+} from '../types';
 
 const MOCK_USERS_STORAGE_KEY = 'secondlife_mock_users_v1';
+const MOCK_RESETS_STORAGE_KEY = 'secondlife_mock_resets_v1';
 const MOCK_TOKEN_PREFIX = 'mock-jwt-';
 
 interface StoredMockUser {
@@ -142,4 +154,140 @@ export async function mockMe(token: string | null): Promise<User> {
     throw new ApiError('Session expired. Please log in again.', 'unauthorized', 401);
   }
   return found.user;
+}
+
+interface StoredMockReset {
+  token: string;
+  userId: string;
+  expiresAtMs: number;
+  used: boolean;
+}
+
+let memoryMockResets: StoredMockReset[] = [];
+
+function loadMockResets(): StoredMockReset[] {
+  try {
+    const raw = window.localStorage.getItem(MOCK_RESETS_STORAGE_KEY);
+    if (!raw) {
+      return memoryMockResets;
+    }
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed as StoredMockReset[];
+    }
+  } catch {
+    // Fall back to in-memory reset list
+  }
+  return memoryMockResets;
+}
+
+function saveMockResets(resets: StoredMockReset[]): void {
+  memoryMockResets = resets;
+  try {
+    window.localStorage.setItem(MOCK_RESETS_STORAGE_KEY, JSON.stringify(resets));
+  } catch {
+    // Ignore storage errors in private browsing
+  }
+}
+
+export async function mockChangePassword(
+  payload: ChangePasswordPayload,
+  token: string | null,
+): Promise<ChangePasswordResponse> {
+  const currentUser = await mockMe(token);
+  const users = loadMockUsers();
+  const idx = users.findIndex((entry) => entry.user.id === currentUser.id);
+  if (idx < 0) {
+    throw new ApiError('Session expired. Please log in again.', 'unauthorized', 401);
+  }
+  if (users[idx].password !== payload.current_password) {
+    throw new ApiError('Current password is incorrect.', 'bad_request', 400);
+  }
+  if (payload.new_password.length < 8) {
+    throw new ApiError('New password must be at least 8 characters long.', 'bad_request', 400);
+  }
+  if (payload.new_password === payload.current_password) {
+    throw new ApiError(
+      'New password must be different from your current password.',
+      'bad_request',
+      400,
+    );
+  }
+
+  const updated = [...users];
+  updated[idx] = { ...updated[idx], password: payload.new_password };
+  saveMockUsers(updated);
+
+  return {
+    status: 'ok',
+    detail: 'Password updated successfully.',
+    access_token: buildMockToken(currentUser),
+    token_type: 'bearer',
+  };
+}
+
+export async function mockForgotPassword(
+  payload: ForgotPasswordPayload,
+): Promise<ForgotPasswordResponse> {
+  const users = loadMockUsers();
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  const found = users.find((entry) => entry.user.email.toLowerCase() === normalizedEmail);
+
+  if (found) {
+    const token = `mock-reset-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const resets = loadMockResets().map((entry) =>
+      entry.userId === found.user.id && !entry.used ? { ...entry, used: true } : entry,
+    );
+    resets.push({
+      token,
+      userId: found.user.id,
+      expiresAtMs: Date.now() + 15 * 60 * 1000,
+      used: false,
+    });
+    saveMockResets(resets);
+
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://localhost:5173';
+    console.info(`[SecondLife Mock] Password reset link: ${origin}/reset-password?token=${token}`);
+  }
+
+  return { message: 'If that account exists, a reset link has been created' };
+}
+
+export async function mockResetPassword(
+  payload: ResetPasswordPayload,
+): Promise<ResetPasswordResponse> {
+  if (payload.new_password.length < 8) {
+    throw new ApiError('New password must be at least 8 characters long.', 'bad_request', 400);
+  }
+
+  const resets = loadMockResets();
+  const idx = resets.findIndex(
+    (entry) => entry.token === payload.token.trim() && !entry.used && entry.expiresAtMs > Date.now(),
+  );
+  if (idx < 0) {
+    throw new ApiError('This password reset link is invalid or has expired.', 'bad_request', 400);
+  }
+
+  const resetEntry = resets[idx];
+  const users = loadMockUsers();
+  const userIdx = users.findIndex((entry) => entry.user.id === resetEntry.userId);
+  if (userIdx < 0) {
+    throw new ApiError('This password reset link is invalid or has expired.', 'bad_request', 400);
+  }
+
+  const updatedUsers = [...users];
+  updatedUsers[userIdx] = { ...updatedUsers[userIdx], password: payload.new_password };
+  saveMockUsers(updatedUsers);
+
+  const updatedResets = [...resets];
+  updatedResets[idx] = { ...resetEntry, used: true };
+  saveMockResets(updatedResets);
+
+  return {
+    status: 'ok',
+    message: 'Password has been reset. You can now log in with your new password.',
+  };
 }

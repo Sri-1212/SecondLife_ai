@@ -9,6 +9,8 @@ import { AppProvider } from './context/AppContext';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { About } from './pages/About';
+import { Account } from './pages/Account';
+import { ForgotPassword } from './pages/ForgotPassword';
 import { History } from './pages/History';
 import { Impact } from './pages/Impact';
 import { Login } from './pages/Login';
@@ -21,6 +23,7 @@ import { Paths } from './pages/Paths';
 import { PlanView } from './pages/PlanView';
 import { Profile } from './pages/Profile';
 import { Register } from './pages/Register';
+import { ResetPassword } from './pages/ResetPassword';
 import { Results } from './pages/Results';
 import { Upload } from './pages/Upload';
 
@@ -50,8 +53,18 @@ function App() {
                     <Route path="/market" element={<Market />} />
                     <Route path="/market/:id" element={<MarketDetail />} />
                     <Route path="/login" element={<Login />} />
+                    <Route path="/forgot-password" element={<ForgotPassword />} />
+                    <Route path="/reset-password" element={<ResetPassword />} />
                     <Route path="/register" element={<Register />} />
                     <Route path="/impact" element={<Impact />} />
+                    <Route
+                      path="/account"
+                      element={
+                        <ProtectedRoute>
+                          <Account />
+                        </ProtectedRoute>
+                      }
+                    />
                     <Route
                       path="/my-listings"
                       element={

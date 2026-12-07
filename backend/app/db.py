@@ -134,6 +134,16 @@ def init_db() -> None:
                 org_type TEXT CHECK(org_type IN ('ngo', 'recycler', 'buyer') OR org_type IS NULL),
                 city TEXT NOT NULL DEFAULT '',
                 verified INTEGER NOT NULL DEFAULT 0,
+                password_changed_at TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS password_resets (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -174,6 +184,12 @@ def init_db() -> None:
             """
         )
         # Add columns cleanly if upgrading an existing local secondlife.db.
+        user_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()
+        }
+        if "password_changed_at" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN password_changed_at TEXT")
+
         item_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(items)").fetchall()
         }
@@ -318,6 +334,69 @@ def set_user_verified(email: str, verified: bool = True) -> dict | None:
             (1 if verified else 0, normalized_email),
         )
     return get_user_by_email(normalized_email)
+
+
+def update_user_password(user_id: str, password_hash: str, password_changed_at: str) -> None:
+    """Update a user's password hash and password_changed_at timestamp."""
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+            (password_hash, password_changed_at, user_id),
+        )
+
+
+def create_password_reset(
+    user_id: str,
+    token_hash: str,
+    expires_at: str,
+    now_iso: str,
+) -> str:
+    """Invalidate older unused reset tokens for user_id and insert a new reset token row."""
+    reset_id = str(uuid.uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+            (now_iso, user_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO password_resets (id, user_id, token_hash, expires_at, used_at, created_at)
+            VALUES (?, ?, ?, ?, NULL, ?)
+            """,
+            (reset_id, user_id, token_hash, expires_at, now_iso),
+        )
+    return reset_id
+
+
+def get_password_reset_by_hash(token_hash: str) -> dict | None:
+    """Fetch a password_resets row by sha256 token_hash, or return None."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM password_resets WHERE token_hash = ? LIMIT 1",
+            (token_hash,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def consume_password_reset_and_update_password(
+    reset_id: str,
+    user_id: str,
+    password_hash: str,
+    now_iso: str,
+) -> bool:
+    """Atomically mark a reset token used and update the user's password and password_changed_at."""
+    with get_connection() as conn:
+        cur = conn.execute(
+            "UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL",
+            (now_iso, reset_id),
+        )
+        if cur.rowcount != 1:
+            return False
+        conn.execute(
+            "UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+            (password_hash, now_iso, user_id),
+        )
+    return True
 
 
 def attach_item_user(item_id: str, user_id: str) -> None:

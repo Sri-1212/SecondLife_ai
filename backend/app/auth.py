@@ -62,19 +62,45 @@ def sanitize_user(user: dict) -> dict:
     }
 
 
-def create_token(user: dict, expires_hours: float | None = None) -> str:
+def create_token(
+    user: dict,
+    expires_hours: float | None = None,
+    issued_at: datetime | None = None,
+) -> str:
     """Create a signed HS256 JWT for the given user record."""
-    now = datetime.now(timezone.utc)
+    now = issued_at or datetime.now(timezone.utc)
     hours = float(settings.JWT_EXPIRE_HOURS) if expires_hours is None else float(expires_hours)
     exp = now + timedelta(hours=hours)
     payload = {
         "sub": user["id"],
         "role": user["role"],
         "verified": bool(user.get("verified", 0)),
-        "iat": int(now.timestamp()),
+        "iat": now.timestamp(),
         "exp": int(exp.timestamp()),
     }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def _token_invalidated_by_password_change(payload: dict, user: dict) -> bool:
+    """Return True when the token was issued before the user's password_changed_at timestamp."""
+    changed_raw = user.get("password_changed_at")
+    if not changed_raw:
+        return False
+    try:
+        changed_dt = datetime.fromisoformat(str(changed_raw).replace("Z", "+00:00"))
+        if changed_dt.tzinfo is None:
+            changed_dt = changed_dt.replace(tzinfo=timezone.utc)
+        changed_ts = changed_dt.timestamp()
+    except ValueError:
+        return True
+
+    iat_raw = payload.get("iat")
+    if iat_raw is None:
+        return True
+    try:
+        return float(iat_raw) < changed_ts
+    except (TypeError, ValueError):
+        return True
 
 
 def decode_token(token: str) -> dict:
@@ -122,6 +148,12 @@ def get_optional_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if _token_invalidated_by_password_change(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired due to password change. Please log in again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return sanitize_user(user)

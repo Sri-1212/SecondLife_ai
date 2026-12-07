@@ -1,4 +1,11 @@
-export { mockLogin, mockMe, mockRegister } from './auth';
+export {
+  mockChangePassword,
+  mockForgotPassword,
+  mockLogin,
+  mockMe,
+  mockRegister,
+  mockResetPassword,
+} from './auth';
 export { mockAdvisePaths } from './paths';
 export {
   mockAnalyze,

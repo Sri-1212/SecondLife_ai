@@ -4,9 +4,11 @@ import {
   mockAcceptOffer,
   mockAdvisePaths,
   mockAnalyze,
+  mockChangePassword,
   mockCompleteListing,
   mockCreateListing,
   mockCreateOffer,
+  mockForgotPassword,
   mockGetHistory,
   mockGetIdeas,
   mockGetImpact,
@@ -21,6 +23,7 @@ import {
   mockRefine,
   mockRegister,
   mockRejectOffer,
+  mockResetPassword,
   mockSendFeedback,
 } from './mock';
 import {
@@ -34,9 +37,13 @@ import type {
   AnalyzeResponse,
   AuthResponse,
   BuyRequestPayload,
+  ChangePasswordPayload,
+  ChangePasswordResponse,
   CreateListingPayload,
   CreateOfferPayload,
   FeedbackResponse,
+  ForgotPasswordPayload,
+  ForgotPasswordResponse,
   HistoryResponse,
   IdeasResponse,
   ImpactSummary,
@@ -51,6 +58,8 @@ import type {
   Plan,
   RefineResponse,
   RegisterPayload,
+  ResetPasswordPayload,
+  ResetPasswordResponse,
   User,
   UserProfile,
 } from './types';
@@ -198,8 +207,11 @@ function humanizeFieldError(field: string, rawMsg: string): string {
   if (f === 'email') {
     return 'Please enter a valid email address.';
   }
-  if (f === 'password' && ml.includes('at least 8')) {
+  if ((f === 'password' || f === 'new_password') && ml.includes('at least 8')) {
     return 'Password must be at least 8 characters long.';
+  }
+  if (f === 'current_password') {
+    return 'Please enter your current password.';
   }
   if (f === 'org_name') {
     return 'Please enter your organisation name.';
@@ -584,6 +596,48 @@ export async function me(): Promise<User> {
     return mockMe(getAuthToken());
   }
   return requestJson<User>('/api/auth/me');
+}
+
+/** Change password for the currently signed-in user. */
+export async function changePassword(
+  payload: ChangePasswordPayload,
+): Promise<ChangePasswordResponse> {
+  if (USE_MOCK) {
+    return mockChangePassword(payload, getAuthToken());
+  }
+  return requestJson<ChangePasswordResponse>('/api/auth/change-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Request a password reset link by email (always returns a generic confirmation). */
+export async function forgotPassword(
+  payload: ForgotPasswordPayload,
+): Promise<ForgotPasswordResponse> {
+  if (USE_MOCK) {
+    return mockForgotPassword(payload);
+  }
+  return requestJson<ForgotPasswordResponse>('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Complete a password reset using a token from the reset email link. */
+export async function resetPassword(
+  payload: ResetPasswordPayload,
+): Promise<ResetPasswordResponse> {
+  if (USE_MOCK) {
+    return mockResetPassword(payload);
+  }
+  return requestJson<ResetPasswordResponse>('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }
 
 /** Run the Circular Path Advisor (Make, Donate, Sell, Recycle) for an item. */

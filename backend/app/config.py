@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     JWT_SECRET: str = ""
     JWT_EXPIRE_HOURS: int = 24
     CORS_ORIGINS: str = "http://localhost:5173"
+    FRONTEND_URL: str = "http://localhost:5173"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
     RATE_LIMIT_READ_PER_MIN: int = Field(default=300, ge=1)
     RATE_LIMIT_WRITE_PER_MIN: int = Field(default=30, ge=1)
 

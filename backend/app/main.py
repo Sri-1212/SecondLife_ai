@@ -28,6 +28,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("secondlife.startup")
 
 AUTH_RATE_LIMIT_MAX_REQUESTS = 10
+PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS = 5
 RATE_LIMIT_WINDOW_SECONDS = 60.0
 _LISTING_IMAGE_PATH_RE = re.compile(r"^/api/listings/[^/]+/image$")
 _rate_lock = threading.Lock()
@@ -99,6 +100,8 @@ async def _resolve_rate_limit_bucket(request: Request) -> tuple[str, int] | None
         path == "/api/market/new_count" or _LISTING_IMAGE_PATH_RE.match(path)
     ):
         return None
+    if path in ("/api/auth/forgot-password", "/api/auth/reset-password"):
+        return f"auth_reset_ip:{_client_ip(request)}", PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS
     if path.startswith("/api/auth/"):
         return f"auth_ip:{_client_ip(request)}", AUTH_RATE_LIMIT_MAX_REQUESTS
     if method in ("GET", "HEAD") and path != "/api/llm-test":

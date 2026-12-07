@@ -2,13 +2,21 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import type { ReactNode } from 'react';
 import {
   ApiError,
+  changePassword as apiChangePassword,
   getAuthToken,
   login as apiLogin,
   me as apiMe,
   register as apiRegister,
   setAuthToken,
 } from '../api';
-import type { AuthResponse, LoginPayload, RegisterPayload, User, UserRole } from '../types';
+import type {
+  AuthResponse,
+  ChangePasswordPayload,
+  LoginPayload,
+  RegisterPayload,
+  User,
+  UserRole,
+} from '../types';
 
 interface AuthContextValue {
   user: User | null;
@@ -19,6 +27,7 @@ interface AuthContextValue {
   isLoading: boolean;
   login: (payload: LoginPayload) => Promise<User>;
   register: (payload: RegisterPayload) => Promise<User>;
+  changePassword: (payload: ChangePasswordPayload) => Promise<void>;
   logout: () => void;
   refreshMe: () => Promise<void>;
 }
@@ -138,6 +147,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return normalized;
   }
 
+  async function changePassword(payload: ChangePasswordPayload): Promise<void> {
+    const response = await apiChangePassword(payload);
+    if (response.access_token && response.access_token.trim()) {
+      const nextToken = response.access_token.trim();
+      setAuthToken(nextToken);
+      setToken(nextToken);
+    }
+  }
+
   function logout() {
     clearAuth();
     setIsLoading(false);
@@ -154,6 +172,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         login,
         register,
+        changePassword,
         logout,
         refreshMe,
       }}
