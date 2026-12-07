@@ -201,18 +201,92 @@ def test_global_exception_handler_returns_clean_json_without_traceback(monkeypat
 
 
 def test_rate_limit_30_requests_per_min_on_api():
+    payload = {
+        "session_id": "rl-sess",
+        "item_id": "rl-item",
+        "idea_id": "rl-idea",
+        "rating": 5,
+    }
     with TestClient(main.app) as client:
         for _ in range(30):
-            ok_res = client.get("/api/metrics", params={"session_id": "rl-sess"})
+            ok_res = client.post("/api/feedback", json=payload)
             assert ok_res.status_code == 200
 
-        blocked = client.get("/api/metrics", params={"session_id": "rl-sess"})
+        blocked = client.post("/api/feedback", json=payload)
         assert blocked.status_code == 429
         body = blocked.json()
         assert body["error"] == "Too many requests"
         assert "30 requests/min" in body["detail"]
 
         # Different session_id and /health remain unaffected
-        other_res = client.get("/api/metrics", params={"session_id": "rl-other"})
+        other_res = client.post("/api/feedback", json={**payload, "session_id": "rl-other"})
         assert other_res.status_code == 200
         assert client.get("/health").status_code == 200
+
+
+def test_market_reads_and_images_allow_100_while_auth_rate_limits():
+    api.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    (api.UPLOADS_DIR / "sample.jpg").write_bytes(_make_jpeg_bytes())
+
+    seller = db.create_user(
+        email="seller_rl@example.com",
+        password_hash="not-used",
+        role="citizen",
+        city="Bengaluru",
+        verified=1,
+    )
+    db.insert_item(
+        item_id="item-rl-1",
+        session_id="sess-rl-1",
+        image_path="uploads/sample.jpg",
+        condition_json='{"object":"chair","category":"wood","materials":["wood"],"damage_score":0.2}',
+        hazard_json='{"level":"none","matches":[],"messages":[],"guidance":[]}',
+        user_id=seller["id"],
+    )
+    listing = db.create_listing(
+        user_id=seller["id"],
+        item_id="item-rl-1",
+        path="sell",
+        title="Wooden Chair",
+        description="Good condition chair",
+        city="Bengaluru",
+        price_expected_inr=450.0,
+    )
+
+    with TestClient(main.app) as client:
+        # OPTIONS preflight and exempted endpoints must never be rate-limited.
+        for _ in range(5):
+            opt_res = client.options(
+                "/api/market",
+                headers={
+                    "Origin": "http://localhost:5173",
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+            assert opt_res.status_code != 429
+
+        for _ in range(100):
+            market_res = client.get("/api/market")
+            assert market_res.status_code == 200
+
+        for _ in range(100):
+            img_res = client.get(f"/api/listings/{listing['id']}/image")
+            assert img_res.status_code == 200
+
+        for _ in range(35):
+            new_res = client.get("/api/market/new_count", params={"since": "2020-01-01T00:00:00Z"})
+            assert new_res.status_code == 200
+
+        # Auth endpoints remain strictly capped at 10 requests/min per IP.
+        for _ in range(10):
+            auth_res = client.post(
+                "/api/auth/login",
+                json={"email": "nobody@example.com", "password": "wrongpassword"},
+            )
+            assert auth_res.status_code == 401
+
+        blocked_auth = client.post(
+            "/api/auth/login",
+            json={"email": "nobody@example.com", "password": "wrongpassword"},
+        )
+        assert blocked_auth.status_code == 429

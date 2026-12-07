@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from http import HTTPStatus
 import json
 import logging
+import re
 import threading
 import time
 
@@ -26,9 +27,9 @@ from app.routers.paths import router as paths_router
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("secondlife.startup")
 
-RATE_LIMIT_MAX_REQUESTS = 30
 AUTH_RATE_LIMIT_MAX_REQUESTS = 10
 RATE_LIMIT_WINDOW_SECONDS = 60.0
+_LISTING_IMAGE_PATH_RE = re.compile(r"^/api/listings/[^/]+/image$")
 _rate_lock = threading.Lock()
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
 
@@ -88,18 +89,29 @@ app.add_middleware(
 )
 
 
+async def _resolve_rate_limit_bucket(request: Request) -> tuple[str, int] | None:
+    """Return (bucket_key, max_requests_per_min) for rate-limited requests, or None if exempt."""
+    method = request.method.upper()
+    path = request.url.path
+    if method == "OPTIONS" or not path.startswith("/api/"):
+        return None
+    if method in ("GET", "HEAD") and (
+        path == "/api/market/new_count" or _LISTING_IMAGE_PATH_RE.match(path)
+    ):
+        return None
+    if path.startswith("/api/auth/"):
+        return f"auth_ip:{_client_ip(request)}", AUTH_RATE_LIMIT_MAX_REQUESTS
+    if method in ("GET", "HEAD") and path != "/api/llm-test":
+        return f"read_ip:{_client_ip(request)}", settings.RATE_LIMIT_READ_PER_MIN
+    return f"write:{await _rate_limit_key(request)}", settings.RATE_LIMIT_WRITE_PER_MIN
+
+
 @app.middleware("http")
 async def api_rate_limit_middleware(request: Request, call_next):
-    """Enforce 10 req/min per IP on /api/auth/* and 30 req/min on other /api/* endpoints."""
-    path = request.url.path
-    if path.startswith("/api/"):
-        if path.startswith("/api/auth/"):
-            key = f"auth_ip:{_client_ip(request)}"
-            limit = AUTH_RATE_LIMIT_MAX_REQUESTS
-        else:
-            key = await _rate_limit_key(request)
-            limit = RATE_LIMIT_MAX_REQUESTS
-
+    """Enforce separate per-minute rate limits for auth, read GETs, and write/LLM endpoints."""
+    resolved = await _resolve_rate_limit_bucket(request)
+    if resolved is not None:
+        key, limit = resolved
         now = time.monotonic()
         cutoff = now - RATE_LIMIT_WINDOW_SECONDS
 

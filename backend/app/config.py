@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 import secrets
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger("secondlife.config")
@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     JWT_SECRET: str = ""
     JWT_EXPIRE_HOURS: int = 24
     CORS_ORIGINS: str = "http://localhost:5173"
+    RATE_LIMIT_READ_PER_MIN: int = Field(default=300, ge=1)
+    RATE_LIMIT_WRITE_PER_MIN: int = Field(default=30, ge=1)
 
     @property
     def cors_origins_list(self) -> list[str]:
